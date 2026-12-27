@@ -488,6 +488,17 @@ test("Produkte von Hand: hinzufügen, entfernen und sortieren", async () => {
     ["create", "pflaume"],
   ]);
   expect(order()).toEqual(["pflaume", "kirsche", "apfel"]);
+  expect(change!.changes.at(-1)).toMatchObject({
+    before: "birne, kirsche, apfel",
+    after: "pflaume, kirsche, apfel",
+  });
+
+  // Nur ein Produkt wegzunehmen ist keine neue Reihenfolge.
+  const removal = await previewOf(
+    pick("pflaume", { "Condition: Command": "DELETE" }),
+    pick("kirsche", { "Sort: Position": 1, "Sort: Product Handle": "kirsche" }),
+  );
+  expect(removal.changes).toEqual([]);
 
   const missing = await previewOf(pick("gurke"));
   expect(missing.action).toBe("unchanged");

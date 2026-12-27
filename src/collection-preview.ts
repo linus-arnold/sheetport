@@ -228,6 +228,8 @@ class CollectionComparison {
   private positions: CollectionPlan["positions"] = [];
   /** Produkte, die der Import von Hand hinzufügt */
   private readonly added: ProductRef[] = [];
+  /** Von Hand gewählte Produkte, die der Import entfernt */
+  private readonly dropped = new Set<string>();
 
   constructor(
     private readonly group: Group,
@@ -877,6 +879,7 @@ class CollectionComparison {
     plan.drop = byProduct([...removed.values()]);
     if (side === "include") {
       this.added.push(...added.map(({ productId, name }) => ({ id: productId, handle: name })));
+      if (type === "Products") for (const key of removed.keys()) this.dropped.add(key);
     }
     return existing.size - removed.size + added.length;
   }
@@ -917,6 +920,19 @@ class CollectionComparison {
 
   // Reihenfolge
 
+  /** Ob ein entferntes Produkt sicher draußen ist; eine andere Quelle kann es noch aufnehmen. */
+  private leaves(id: string): boolean {
+    const sources = this.collection?.sources ?? [];
+    const isOnlyByHand = [...sources, ...this.sources].every(({ type }) => type === "Products");
+    const hasConditions =
+      sources.some(({ include }) => include.conditions.length) ||
+      this.sources.some(({ include }) => include.create.length);
+    const selections = sources.filter(({ include }) =>
+      include.selections.some(({ product }) => product.id === id),
+    );
+    return this.dropped.has(id) && isOnlyByHand && !hasConditions && selections.length < 2;
+  }
+
   private comparePositions(): void {
     if (!this.columns.some(({ header }) => header === "Sort: Position")) return;
     const listed = new Map<string, { product: ProductRef; position: number }>();
@@ -956,7 +972,7 @@ class CollectionComparison {
       ...before.map(({ id, handle }): [string, string] => [id, handle]),
       ...[...listed.values()].map(({ product }): [string, string] => [product.id, product.handle]),
     ]);
-    const order = before.map(({ id }) => id);
+    const order = before.map(({ id }) => id).filter((id) => !this.leaves(id));
     const after = arrange(order, positions);
     // Über Bedingungen oder andere Kollektionen kann ein Produkt erst beim Import dazukommen.
     const mayGrow = !this.collection || this.sources.length > 0 || !now.length;
@@ -974,7 +990,7 @@ class CollectionComparison {
     this.changes.push({
       header: "Sort: Position",
       label: t().groups.sorting,
-      before: text(order) || null,
+      before: text(now.map(({ id }) => id)) || (this.collection ? null : text(order)) || null,
       after: text(isSame ? [...order, ...outside.map(({ id }) => id)] : after) || null,
     });
   }
