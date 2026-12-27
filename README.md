@@ -1,9 +1,24 @@
+<img src="assets/sheetport-logo.svg" alt="" width="96" />
+
 # Sheetport
 
 Eigene Shopify-App für Export und Import von Shop-Daten als Tabelle. Sie öffnet
 sich eingebettet im Shopify-Admin.
 
-**Stand:** Grundgerüst mit Verbindungstest. Export und Import fehlen noch.
+**Stand:** Der Produkt-Export ist fertig, der Import fehlt noch.
+
+## Produkt-Export
+
+- Excel oder CSV mit frei wählbaren Spalten: Grunddaten, SEO, Vertriebskanäle, Kategorie,
+  Kollektionen, Medien, Varianten, Einkaufspreis, Versand, Zoll, Bestand je Standort,
+  Katalogpreise, Grundpreis und Metafelder.
+- Filter nach Status, Hersteller, Produkttyp, Tag und Kollektion.
+- Vorlagen für Spalten, Filter und Format. Sie liegen nur im eigenen Browser.
+- Spaltennamen und Zeilenaufbau folgen dem Format von Matrixify: Bilder und Varianten eines
+  Produkts teilen sich die Zeilen, Produktdaten wiederholen sich.
+- `Adjust`-Spalten sind immer leer, sie sind zum Ausfüllen für einen Import gedacht.
+- Metafelder mit Verweisen zeigen Handle oder Dateiname. Verweise auf Metaobjekte und Seiten
+  bleiben als Shopify-ID stehen, Textlisten als JSON.
 
 ## Aufbau
 
@@ -19,6 +34,8 @@ npm install
 npm test
 npm run dev
 ```
+
+`npm run dev` läuft im normalen Browser und zeigt den öffentlichen Demo-Shop der Shopify-Doku.
 
 ## In den eigenen Shop einbinden
 

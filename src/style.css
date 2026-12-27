@@ -1,0 +1,34 @@
+#app {
+  display: grid;
+  gap: 16px;
+}
+
+.fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: 12px;
+  align-items: end;
+}
+
+.group {
+  border-top: 1px solid #ebebeb;
+  padding-top: 8px;
+}
+
+.group-head {
+  display: grid;
+  grid-template-columns: 1fr auto auto;
+  gap: 8px;
+  align-items: center;
+}
+
+.columns {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 8px 16px;
+  padding: 8px 0 12px 28px;
+}
+
+[hidden] {
+  display: none !important;
+}
