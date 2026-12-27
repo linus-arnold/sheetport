@@ -1,6 +1,6 @@
 import "./style.css";
 import { columnGroups } from "./columns";
-import { banner, element, message, progressView, segmented } from "./dom";
+import { banner, element, message, primaryButton, progressView, segmented } from "./dom";
 import { type FileFormat, download, exportFileName, toCsv, toExcel } from "./file";
 import { type Language, currentLanguage, setLanguage, t } from "./i18n";
 import { ImportView } from "./import-view";
@@ -17,7 +17,6 @@ interface Choice {
 }
 
 function render(shop: Shop, choice: Choice, importView: ImportView): void {
-  importView.render();
   document.documentElement.lang = currentLanguage();
 
   const selection = element("span");
@@ -57,10 +56,7 @@ function render(shop: Shop, choice: Choice, importView: ImportView): void {
     status.replaceChildren(node);
   };
 
-  const exportButton = document.createElement("button");
-  exportButton.type = "button";
-  exportButton.className = "export-button";
-  exportButton.textContent = t().export;
+  const exportButton = primaryButton(t().export);
 
   const run = async () => {
     const { columns } = picker;
@@ -99,7 +95,30 @@ function render(shop: Shop, choice: Choice, importView: ImportView): void {
     }
   });
 
-  const hint = t().fileHeadersHint;
+  const home = element(
+    "div",
+    { class: "page" },
+    importView.start,
+    element(
+      "div",
+      { class: "page" },
+      element("s-section", { heading: t().exportProducts }, picker.node),
+      element(
+        "div",
+        { class: "action-bar" },
+        element("div", { class: "action-controls" }, selection, formatField, exportButton),
+        status,
+      ),
+    ),
+  );
+  // Die Startseite bleibt nur verborgen, so überstehen Auswahl und laufender Export den Import.
+  importView.onToggle = () => {
+    if (home.hidden !== importView.isOpen) window.scrollTo(0, 0);
+    home.hidden = importView.isOpen;
+    importView.page.hidden = !importView.isOpen;
+  };
+  importView.render();
+
   app.replaceChildren(
     element(
       "div",
@@ -110,23 +129,8 @@ function render(shop: Shop, choice: Choice, importView: ImportView): void {
     ...(shop.problems.length
       ? [banner("warning", t().missingAreas, shop.problems.join(" · "))]
       : []),
-    importView.node,
-    element(
-      "div",
-      { class: "export" },
-      element(
-        "s-section",
-        { heading: t().exportProducts },
-        ...(hint ? [element("p", { class: "hint" }, hint)] : []),
-        picker.node,
-      ),
-      element(
-        "div",
-        { class: "export-bar" },
-        element("div", { class: "export-controls" }, selection, formatField, exportButton),
-        status,
-      ),
-    ),
+    home,
+    importView.page,
   );
 }
 

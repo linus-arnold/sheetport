@@ -10,7 +10,6 @@ const en = {
     `${products.toLocaleString("en")} products, ${variants.toLocaleString("en")} variants`,
   language: "Language",
   exportProducts: "Export products",
-  fileHeadersHint: "",
   selectAll: "Select all",
   clearSelection: "Clear selection",
   searchColumns: "Search columns",
@@ -39,12 +38,18 @@ const en = {
     `A text in the column “${header}” is longer than an Excel cell allows. Please export as CSV or without this column.`,
   tooManyRows: "That is more rows than Excel allows. Please export as CSV.",
   import: {
-    title: "Import preview",
-    hint: "See what a file would change. Nothing is written to Shopify.",
+    title: "Import products",
     drop: "Drop an Excel or CSV file here",
     choose: "or choose a file",
-    chooseOther: "Choose another file",
-    close: "Close preview",
+    back: "Back",
+    start: "Import",
+    notYet: "Importing is not available yet",
+    pending: (products: number) =>
+      products === 1
+        ? "1 product will be changed"
+        : `${products.toLocaleString("en")} products will be changed`,
+    leftOut: (products: number) =>
+      products === 1 ? "1 with errors is left out" : `${products.toLocaleString("en")} with errors are left out`,
     reading: "Reading file …",
     loadingShop: "Loading current data from Shopify …",
     failed: "The file could not be checked",
@@ -62,7 +67,6 @@ const en = {
     },
     withWarnings: "With warnings",
     unknownColumns: "Unknown columns, will be ignored",
-    readOnlyColumns: "Information only, cannot be imported",
     fields: (count: number) => (count === 1 ? "1 field" : `${count} fields`),
     variants: (count: number) => (count === 1 ? "1 variant" : `${count} variants`),
     images: (count: number) => (count === 1 ? "1 image" : `${count} images`),
@@ -156,8 +160,6 @@ const de: Messages = {
     `${products.toLocaleString("de")} Produkte, ${variants.toLocaleString("de")} Varianten`,
   language: "Sprache",
   exportProducts: "Produkte exportieren",
-  fileHeadersHint:
-    "In der Datei bleiben die Spaltennamen englisch, damit sie zu Matrixify-Dateien passt.",
   selectAll: "Alle auswählen",
   clearSelection: "Auswahl aufheben",
   searchColumns: "Spalten durchsuchen",
@@ -186,12 +188,20 @@ const de: Messages = {
     `Ein Text in der Spalte „${header}“ ist länger, als eine Excel-Zelle erlaubt. Bitte exportiere als CSV oder ohne diese Spalte.`,
   tooManyRows: "Das sind mehr Zeilen, als Excel erlaubt. Bitte exportiere als CSV.",
   import: {
-    title: "Import-Vorschau",
-    hint: "Sieh dir an, was eine Datei ändern würde. Es wird nichts in Shopify geschrieben.",
+    title: "Produkte importieren",
     drop: "Excel- oder CSV-Datei hier ablegen",
     choose: "oder Datei auswählen",
-    chooseOther: "Andere Datei wählen",
-    close: "Vorschau schließen",
+    back: "Zurück",
+    start: "Importieren",
+    notYet: "Der Import ist noch nicht verfügbar",
+    pending: (products) =>
+      products === 1
+        ? "1 Produkt wird geändert"
+        : `${products.toLocaleString("de")} Produkte werden geändert`,
+    leftOut: (products) =>
+      products === 1
+        ? "1 mit Fehler wird ausgelassen"
+        : `${products.toLocaleString("de")} mit Fehlern werden ausgelassen`,
     reading: "Datei wird gelesen …",
     loadingShop: "Aktueller Stand wird aus Shopify geladen …",
     failed: "Die Datei konnte nicht geprüft werden",
@@ -209,7 +219,6 @@ const de: Messages = {
     },
     withWarnings: "Mit Warnung",
     unknownColumns: "Unbekannte Spalten, werden ignoriert",
-    readOnlyColumns: "Nur zur Information, nicht importierbar",
     fields: (count) => (count === 1 ? "1 Feld" : `${count} Felder`),
     variants: (count) => (count === 1 ? "1 Variante" : `${count} Varianten`),
     images: (count) => (count === 1 ? "1 Bild" : `${count} Bilder`),

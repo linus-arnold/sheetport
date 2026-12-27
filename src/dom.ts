@@ -72,3 +72,12 @@ export function progressView(total: number) {
   };
   return { node, show };
 }
+
+/** Grüner Knopf für die eine Hauptaktion einer Seite */
+export function primaryButton(label: string): HTMLButtonElement {
+  const node = document.createElement("button");
+  node.type = "button";
+  node.className = "primary-button";
+  node.textContent = label;
+  return node;
+}

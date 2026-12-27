@@ -231,7 +231,7 @@ test("Bilder: über den Dateinamen erkennen, ergänzen, entfernen, ersetzen", ()
 test("Handle eines anderen Produkts, getrennte Zeilen, unbekannte Spalten", () => {
   const other: Product = { ...product, id: "gid://shopify/Product/2", handle: "belegt", title: "B" };
   const two = { ...data, products: [product, other] };
-  const { products, unknown, readOnly } = previewAll(
+  const { products, unknown } = previewAll(
     [
       { ID, Handle: "belegt", Quatsch: 1, URL: "x" },
       { ID: "2", Vendor: "Hersteller" },
@@ -241,7 +241,7 @@ test("Handle eines anderen Produkts, getrennte Zeilen, unbekannte Spalten", () =
   );
   expect(products.map(({ action }) => action)).toEqual(["error", "unchanged"]);
   expect(products[0]!.warnings[0]).toContain("Row 4");
-  expect([unknown, readOnly]).toEqual([["Quatsch"], ["URL"]]);
+  expect(unknown).toEqual(["Quatsch"]);
 });
 
 test("Metafelder: ohne Definition, Typ im Namen egal, Verweis als Shopify-ID", () => {

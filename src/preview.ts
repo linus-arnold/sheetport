@@ -40,8 +40,6 @@ export interface ProductPreview {
 
 export interface Preview {
   products: ProductPreview[];
-  /** Spalten, die ein Import nie schreibt, z. B. „Created At“ */
-  readOnly: string[];
   /** Spalten, die Sheetport nicht kennt */
   unknown: string[];
 }
@@ -57,6 +55,7 @@ const COMMANDS = [
 /** Eigene Regeln, nicht Feld gegen Feld verglichen */
 const LISTS = ["Tags", "Custom Collections", "Variant Barcodes", "Image Src", "Variant Image"];
 
+/** Spalten, die ein Import nie schreibt */
 const READ_ONLY =
   /^(ID \(Ref\)|Handle \(Ref\)|Import Result|Import Comment|Created At|Updated At|URL|Total Inventory Qty|Row #|Top Row|Collections|Smart Collections|Image (Type|Width|Height)|Variant Inventory Item ID|Inventory (Committed|Reserved|Incoming): .+|Variant Unit Price)$/;
 
@@ -102,7 +101,6 @@ interface Columns {
 }
 
 interface Sorted extends Columns {
-  readOnly: string[];
   unknown: string[];
   parts: Set<Part>;
 }
@@ -111,15 +109,11 @@ function sortColumns(headers: string[], shop: Shop): Sorted {
   const sorted: Sorted = {
     product: [],
     variant: [],
-    readOnly: [],
     unknown: [],
     parts: new Set(),
   };
   for (const header of headers.filter(Boolean)) {
-    if (READ_ONLY.test(header)) {
-      sorted.readOnly.push(header);
-      continue;
-    }
+    if (READ_ONLY.test(header)) continue;
     const column = columnFor(header, shop);
     if (!column) {
       sorted.unknown.push(header);
@@ -795,7 +789,7 @@ export function buildPreview(
   if (![...IDENTITY, "Variant ID", "Variant SKU"].some((header) => headers.includes(header))) {
     throw new Error(t().import.noIdentityColumn);
   }
-  const { readOnly, unknown, ...columns } = sortColumns(headers, shop);
+  const { unknown, ...columns } = sortColumns(headers, shop);
   const index = new Map(headers.map((header, position) => [header, position]));
   const lookup = new Lookup(data);
   const groups = groupLines(
@@ -813,5 +807,5 @@ export function buildPreview(
     ).run(),
   );
   products.sort((a, b) => ORDER.indexOf(a.action) - ORDER.indexOf(b.action));
-  return { products, readOnly, unknown };
+  return { products, unknown };
 }
