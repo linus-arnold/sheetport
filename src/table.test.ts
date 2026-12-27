@@ -63,9 +63,9 @@ test("CSV maskiert Anführungszeichen und beginnt mit BOM", async () => {
 });
 
 test("Excel lehnt zu lange Texte ab, statt sie zu kürzen", () => {
-  expect(() =>
-    toExcel({ headers: ["Body HTML"], rows: [["x".repeat(32_768)]], productCount: 1 }),
-  ).toThrow("Body HTML");
+  expect(() => toExcel({ headers: ["Body HTML"], rows: [["x".repeat(32_768)]] })).toThrow(
+    "Body HTML",
+  );
 });
 
 test("Auswahl ist übersetzt, die Datei bleibt englisch", () => {

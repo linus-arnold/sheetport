@@ -105,6 +105,84 @@ export function toast(text: string): void {
   setTimeout(() => node.remove(), 4000);
 }
 
+interface Option<T extends string> {
+  value: T;
+  label: string;
+}
+
+/** Auswahlliste, auf Wunsch mit Zwischenüberschriften */
+export function selectField<T extends string>(
+  label: string,
+  options: (Option<T> | { label: string; options: Option<T>[] })[],
+  current: T,
+  onChange: (value: T) => void,
+): HTMLSelectElement {
+  const select = document.createElement("select");
+  select.className = "control";
+  select.setAttribute("aria-label", label);
+  const optionNode = (option: Option<T>) =>
+    element("option", { value: option.value }, option.label);
+  select.append(
+    ...options.map((entry) =>
+      "options" in entry
+        ? element("optgroup", { label: entry.label }, ...entry.options.map(optionNode))
+        : optionNode(entry),
+    ),
+  );
+  select.value = current;
+  select.addEventListener("change", () => onChange(select.value as T));
+  return select;
+}
+
+/** Fragt nach einem kurzen Text; `null` heißt abgebrochen. */
+export function promptDialog(
+  title: string,
+  label: string,
+  value: string,
+  labels: { cancel: string; confirm: string },
+  noteFor: (text: string) => string,
+): Promise<string | null> {
+  const input = element("input", { class: "control", type: "text", maxlength: "60" });
+  input.value = value;
+  const note = element("p", { class: "dialog-note", role: "status" });
+  const cancel = element("button", { type: "button", class: "secondary-button" }, labels.cancel);
+  const confirm = primaryButton(labels.confirm);
+  confirm.type = "submit";
+  const text = () => input.value.trim();
+  const update = () => {
+    confirm.disabled = !text();
+    note.textContent = noteFor(text());
+  };
+  input.addEventListener("input", update);
+  update();
+  const dialog = document.createElement("dialog");
+  dialog.className = "dialog";
+  dialog.setAttribute("aria-label", title);
+  const form = element(
+    "form",
+    {},
+    element("h2", {}, title),
+    element("label", { class: "dialog-field" }, label, input),
+    note,
+    element("div", { class: "dialog-buttons" }, cancel, confirm),
+  );
+  dialog.append(form);
+  document.body.append(dialog);
+  return new Promise((resolve) => {
+    cancel.addEventListener("click", () => dialog.close());
+    form.addEventListener("submit", (event) => {
+      event.preventDefault();
+      dialog.close("confirmed");
+    });
+    dialog.addEventListener("close", () => {
+      dialog.remove();
+      resolve(dialog.returnValue === "confirmed" ? text() : null);
+    });
+    dialog.showModal();
+    input.focus();
+  });
+}
+
 /**
  * Fragt nach, bevor etwas geschrieben wird. Vorausgewählt ist das Abbrechen.
  * Mit `danger` muss man das Löschen zusätzlich ankreuzen.

@@ -8,6 +8,7 @@ export const list = <T>(...nodes: T[]): Connection<T> => ({
 });
 
 export const shop: Shop = {
+  id: "gid://shopify/Shop/1",
   name: "Test",
   url: "https://example.com",
   timeZone: "Europe/Berlin",

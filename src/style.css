@@ -254,6 +254,96 @@
   color: #5e4200;
 }
 
+/* Vorlagen und Filter */
+
+.export {
+  display: grid;
+  gap: 12px;
+}
+
+.export h3 {
+  margin: 8px 0 0;
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.presets .control {
+  flex: 0 1 280px;
+}
+
+.filters {
+  display: grid;
+  gap: 8px;
+}
+
+.filter {
+  display: grid;
+  grid-template-columns: 2fr 1.4fr 2fr auto;
+  gap: 8px;
+  align-items: center;
+}
+
+.control {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+}
+
+.control:disabled {
+  border-color: var(--border);
+  color: var(--text-subdued);
+}
+
+.control:focus-visible {
+  outline: 2px solid #005bd3;
+  outline-offset: 1px;
+}
+
+@media (max-width: 600px) {
+  .filter {
+    grid-template-columns: 1fr auto;
+    padding-bottom: 8px;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .filter > :nth-child(-n + 3) {
+    grid-column: 1;
+  }
+
+  .filter > span:empty {
+    display: none;
+  }
+
+  .filter > :last-child {
+    grid-area: 1 / 2;
+  }
+}
+
+.dialog-field {
+  display: grid;
+  gap: 4px;
+}
+
+.dialog .dialog-note {
+  min-height: 20px;
+  margin: 4px 0 16px;
+  color: var(--text-subdued);
+}
+
 /* Spaltenauswahl */
 
 .picker-tools {

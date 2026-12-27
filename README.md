@@ -14,6 +14,14 @@ Spalten auswählen, Excel oder CSV wählen, exportieren. Zur Auswahl stehen unte
 anderem Preise, Bestände je Standort, Bilder, SEO, Vertriebskanäle, Kataloge und
 Metafelder.
 
+Mit Filtern exportierst du nur einen Teil der Produkte, zum Beispiel alle ohne
+SEO-Beschreibung oder alle eines Herstellers. Filtern lässt sich nach fast jeder
+Spalte, mehrere Filter müssen alle zutreffen.
+
+Sheetport merkt sich die letzte Auswahl. Wiederkehrende Exporte lassen sich als
+Vorlage speichern. Beides liegt nur im Browser, nicht in Shopify, und gilt darum je
+Gerät.
+
 ## Import
 
 ![Vorschau eines Imports](assets/screenshot-import.png)
@@ -21,7 +29,8 @@ Metafelder.
 Datei ablegen, Änderungen prüfen, importieren. Die Vorschau zeigt für jedes
 Produkt den alten und den neuen Wert. Geschrieben wird erst nach einem Klick auf
 **Importieren**. Danach vergleicht Sheetport die Datei noch einmal mit dem Shop
-und zeigt, was nicht geklappt hat.
+und zeigt, was nicht geklappt hat. Das Ergebnis gibt es auch als Datei: deine Tabelle
+mit den zusätzlichen Spalten `Import Result` und `Import Comment`.
 
 - Die Spaltennamen sind dieselben wie bei Matrixify, vorhandene Dateien
   funktionieren also weiter.

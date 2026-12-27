@@ -7,7 +7,9 @@ import {
   message,
   primaryButton,
   progressView,
+  toast,
 } from "./dom";
+import { download, timedFileName, toCsv, toExcel } from "./file";
 import type { Cell } from "./format";
 import { type Deletions, t } from "./i18n";
 import type { ExportData } from "./load";
@@ -22,6 +24,7 @@ import {
   neededParts,
 } from "./preview";
 import { type ImportTable, readTable } from "./read-file";
+import { type Outcome, resultSheet } from "./result-file";
 import { remainingTime } from "./remaining";
 import { type Collection, type Shop, loadCollections } from "./shop";
 import { loadFor } from "./table";
@@ -172,13 +175,6 @@ function productNode(product: ProductPreview, outcome?: Outcome): HTMLElement {
     ...messages("errors", [...product.errors, ...(outcome?.error ? [outcome.error] : [])]),
     ...messages("warnings", [...product.warnings, ...(outcome?.notes ?? [])]),
   );
-}
-
-/** Ergebnis eines geschriebenen Produkts */
-interface Outcome {
-  error: string | null;
-  /** Hinweise aus der Kontrolle nach dem Import */
-  notes: string[];
 }
 
 function deletions(products: ProductPreview[]): Deletions {
@@ -334,11 +330,11 @@ export class ImportView {
         { heading: t().import.fileSummary(table.rows.length, products.length) },
         element("div", { class: "import" }, this.filters(products, showProducts), list),
       ),
-      this.importBar(products),
+      this.importBar(table, products),
     ];
   }
 
-  private importBar(products: ProductPreview[]): HTMLElement {
+  private importBar(table: ImportTable, products: ProductPreview[]): HTMLElement {
     const pending = products.filter(({ plan }) => plan);
     const skipped = products.filter(
       ({ plan, action }) => !plan && action !== "unchanged" && action !== "skip",
@@ -349,6 +345,7 @@ export class ImportView {
       const left = this.total - results.length;
       return actionBar(
         element("span", {}, t().import.result(results.length - failed, failed, left)),
+        button(t().import.resultFile, () => void this.saveResult(table, products)),
       );
     }
     const start = primaryButton(t().import.start);
@@ -381,6 +378,19 @@ export class ImportView {
       if (confirmed) await this.import(pending, bar);
     });
     return bar;
+  }
+
+  /** Gleiche Dateiart wie beim Hochladen, damit sich die Datei wieder importieren lässt. */
+  private async saveResult(table: ImportTable, products: ProductPreview[]): Promise<void> {
+    try {
+      const sheet = resultSheet(table, products, this.outcomes!);
+      const isCsv = table.decimalComma !== undefined;
+      // Mit Komma als Trenner würde „8,50“ beim nächsten Import nicht mehr als Zahl erkannt.
+      const blob = isCsv ? toCsv(sheet, table.decimalComma ? ";" : ",") : await toExcel(sheet);
+      download(blob, timedFileName("Import_Result", isCsv ? "csv" : "xlsx"));
+    } catch (error) {
+      toast(message(error));
+    }
   }
 
   /** Schreibt genau das, was die Vorschau zeigt, Produkt für Produkt. */

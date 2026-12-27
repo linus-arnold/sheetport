@@ -1,9 +1,13 @@
 import writeExcelFile from "write-excel-file/universal";
 import type { Cell } from "./format";
 import { t } from "./i18n";
-import type { Table } from "./table";
 
 export type FileFormat = "xlsx" | "csv";
+
+export interface Sheet {
+  headers: string[];
+  rows: Cell[][];
+}
 
 const EXCEL_MAX_TEXT = 32_767;
 const EXCEL_MAX_ROWS = 1_048_576;
@@ -23,7 +27,7 @@ function excelCell(cell: Cell, header: string) {
   return { value, type: String };
 }
 
-export function toExcel({ headers, rows }: Table): Promise<Blob> {
+export function toExcel({ headers, rows }: Sheet): Promise<Blob> {
   if (rows.length >= EXCEL_MAX_ROWS) {
     throw new Error(t().tooManyRows);
   }
@@ -40,20 +44,20 @@ function csvCell(cell: Cell): string {
   if (cell === null) return "";
   if (typeof cell === "boolean") return cell ? "TRUE" : "FALSE";
   const text = String(cell);
-  return /[",\r\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
+  return /[",;\r\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
 }
 
-export function toCsv({ headers, rows }: Table): Blob {
-  const lines = [headers, ...rows].map((row) => row.map(csvCell).join(","));
+export function toCsv({ headers, rows }: Sheet, separator = ","): Blob {
+  const lines = [headers, ...rows].map((row) => row.map(csvCell).join(separator));
   // Am BOM erkennt Excel UTF-8, sonst wären Umlaute kaputt.
   return new Blob([`\uFEFF${lines.join("\r\n")}\r\n`], { type: "text/csv;charset=utf-8" });
 }
 
-export function exportFileName(format: FileFormat, now = new Date()): string {
+export function timedFileName(name: string, format: FileFormat, now = new Date()): string {
   const pad = (value: number) => String(value).padStart(2, "0");
   const date = [now.getFullYear(), pad(now.getMonth() + 1), pad(now.getDate())].join("-");
   const time = [now.getHours(), now.getMinutes(), now.getSeconds()].map(pad).join("");
-  return `Export_${date}_${time}.${format}`;
+  return `${name}_${date}_${time}.${format}`;
 }
 
 export function download(blob: Blob, name: string): void {

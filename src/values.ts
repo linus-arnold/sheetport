@@ -24,7 +24,7 @@ const ENUMS: Record<string, string[] | null> = {
 
 export const METAFIELD_HEADER = /^(Variant )?Metafield: (.+?)(?: \[([\w.]+)\])?$/;
 
-function kindOf(header: string): Kind {
+export function kindOf(header: string): Kind {
   const metafield = METAFIELD_HEADER.exec(header);
   if (metafield) {
     const type = metafield[3] ?? "";
@@ -74,7 +74,7 @@ function canonical(kind: Kind, header: string, cell: Exclude<Cell, null>): strin
   }
 }
 
-const instant = (text: string) =>
+export const instant = (text: string) =>
   Date.parse(text.replace(/^(\S+) (\S+) ([-+]\d\d):?(\d\d)$/, "$1T$2$3:$4"));
 
 export const isNumeric = (header: string): boolean => kindOf(header) === "number";

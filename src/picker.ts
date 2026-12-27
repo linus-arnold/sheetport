@@ -14,6 +14,8 @@ interface GroupView {
 /** Spaltenauswahl mit aufklappbaren Gruppen und Suche. */
 export class ColumnPicker {
   readonly node = element("s-stack", { gap: "base" });
+  /** Nur wenn jemand etwas ankreuzt, nicht bei `select` */
+  onEdit: () => void = () => {};
   private readonly selected = new Set<string>(REQUIRED_HEADERS);
   private readonly views: GroupView[];
 
@@ -44,6 +46,11 @@ export class ColumnPicker {
     return this.allColumns().filter((column) => this.selected.has(column.header));
   }
 
+  /** Auch Spalten, die der Shop gerade nicht hat */
+  get headers(): string[] {
+    return [...this.selected];
+  }
+
   select(headers: Iterable<string>): void {
     this.selected.clear();
     for (const header of [...REQUIRED_HEADERS, ...headers]) this.selected.add(header);
@@ -60,6 +67,7 @@ export class ColumnPicker {
       else this.selected.delete(header);
     }
     this.update();
+    this.onEdit();
   }
 
   private group({ key, columns }: ColumnGroup): GroupView {

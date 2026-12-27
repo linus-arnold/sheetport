@@ -31,6 +31,7 @@ export interface Collection {
 
 /** Alles, was die Spaltenauswahl über den Shop wissen muss. */
 export interface Shop {
+  id: string;
   name: string;
   url: string;
   timeZone: string;
@@ -147,11 +148,11 @@ export async function loadShop(): Promise<Shop> {
   const [info, canWrite, channels, catalogs, locations, productMetafields, variantMetafields] =
     await Promise.all([
       adminQuery<{
-        shop: { name: string; ianaTimezone: string; primaryDomain: { url: string } };
+        shop: { id: string; name: string; ianaTimezone: string; primaryDomain: { url: string } };
         productsCount: { count: number } | null;
         productVariantsCount: { count: number } | null;
       }>(`{
-        shop { name ianaTimezone primaryDomain { url } }
+        shop { id name ianaTimezone primaryDomain { url } }
         productsCount(limit: null) { count }
         productVariantsCount(limit: null) { count }
       }`),
@@ -167,6 +168,7 @@ export async function loadShop(): Promise<Shop> {
     ]);
 
   return {
+    id: info.shop.id,
     name: info.shop.name,
     url: info.shop.primaryDomain.url,
     timeZone: info.shop.ianaTimezone,
