@@ -10,7 +10,10 @@ const ENDPOINT =
     ? "/demo-admin"
     : `shopify:admin/api/${API_VERSION}/graphql.json`;
 
-const MAX_ATTEMPTS = 8;
+/** So oft wird eine Anfrage nach einem Serverfehler wiederholt. */
+const MAX_FAILURES = 5;
+/** Erst wenn Shopify so lange gar nichts mehr beantwortet, gilt die Drosselung als Fehler. */
+const MAX_STALL_MS = 3 * 60_000;
 
 interface GraphQLError {
   message: string;
@@ -39,12 +42,22 @@ export class AdminError extends Error {
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-/** Sekunden, bis Shopify genug Abfragepunkte nachgefüllt hat. */
-function secondsToWait(response: GraphQLResponse<unknown>): number {
+/**
+ * Alle Anfragen teilen sich dasselbe Punktekonto bei Shopify. Darum warten sie
+ * auch gemeinsam: Wird eine gedrosselt, halten die anderen ebenfalls an.
+ */
+let resumeAt = 0;
+let lastSuccess = 0;
+
+async function waitForBudget(): Promise<void> {
+  while (Date.now() < resumeAt) await sleep(resumeAt - Date.now());
+}
+
+function pause(response: GraphQLResponse<unknown>): void {
   const cost = response.extensions?.cost;
-  if (!cost) return 2;
-  const { currentlyAvailable, restoreRate } = cost.throttleStatus;
-  return Math.max(1, (cost.requestedQueryCost - currentlyAvailable) / restoreRate);
+  const missing = cost ? cost.requestedQueryCost - cost.throttleStatus.currentlyAvailable : 0;
+  const seconds = cost ? missing / cost.throttleStatus.restoreRate : 2;
+  resumeAt = Math.max(resumeAt, Date.now() + 1000 * Math.max(1, seconds));
 }
 
 /** Fragt die Admin-API ab und wartet, wenn Shopify die Anfragen drosselt. */
@@ -52,16 +65,23 @@ export async function adminQuery<T>(
   query: string,
   variables: Record<string, unknown> = {},
 ): Promise<T> {
-  for (let attempt = 1; ; attempt++) {
+  const started = Date.now();
+  let failures = 0;
+  for (;;) {
+    await waitForBudget();
     const response = await fetch(ENDPOINT, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ query, variables }),
     });
-    const mayRetry = attempt < MAX_ATTEMPTS;
+    const stalled = Date.now() - Math.max(started, lastSuccess) > MAX_STALL_MS;
+    if (response.status === 429 && !stalled) {
+      pause({});
+      continue;
+    }
     if (!response.ok) {
-      if (mayRetry && (response.status === 429 || response.status >= 500)) {
-        await sleep(1000 * attempt);
+      if (response.status >= 500 && ++failures < MAX_FAILURES) {
+        await sleep(1000 * failures);
         continue;
       }
       throw new AdminError(`Shopify antwortet mit HTTP ${response.status}`);
@@ -70,16 +90,24 @@ export async function adminQuery<T>(
     // Der Demo-Shop meldet Fehler als nackte Liste.
     const result: GraphQLResponse<T> = Array.isArray(body) ? { errors: body } : body;
     if (result.errors?.length) {
-      const code = result.errors[0]?.extensions?.code;
-      if (mayRetry && code === "THROTTLED") {
-        await sleep(1000 * secondsToWait(result));
+      const throttled = result.errors.some(
+        ({ message, extensions }) => extensions?.code === "THROTTLED" || message === "Throttled",
+      );
+      if (throttled && !stalled) {
+        pause(result);
         continue;
       }
-      throw new AdminError(result.errors.map((error) => error.message).join("; "), code);
+      throw new AdminError(
+        throttled
+          ? "Shopify ist gerade überlastet und nimmt keine Abfragen an. Bitte versuche es in ein paar Minuten noch einmal."
+          : result.errors.map((error) => error.message).join("; "),
+        result.errors[0]?.extensions?.code,
+      );
     }
     if (!result.data) {
       throw new AdminError("Shopify hat keine Daten geliefert");
     }
+    lastSuccess = Date.now();
     return result.data;
   }
 }
