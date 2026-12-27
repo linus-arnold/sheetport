@@ -249,6 +249,8 @@ class FakeShop {
         names.map((name) => ({ name, value: "" })),
       );
       this.variants(productId).push(entry);
+      // Wie bei Shopify: Nachträglich angelegte Varianten zählen von selbst mit, die erste nicht.
+      entry.inventoryItem.tracked = true;
       this.applyVariant(entry, input);
       if (entry.selectedOptions.some(({ value }) => !value)) throw new Error("Optionswert fehlt");
       return entry;
@@ -754,12 +756,37 @@ test("findet ein Produkt auch über einen Handle, den Shopify umgewandelt hat", 
   expect(entry).toMatchObject({ action: "update", changes: [{ header: "Vendor" }] });
 });
 
+test("alle Varianten eines neuen Produkts zählen den Bestand gleich", async () => {
+  const row = { Handle: "neu", Title: "Neu", "Option1 Name": "Größe" };
+  await importRows({ ...row, "Option1 Value": "S" }, { ...row, "Option1 Value": "M" });
+  const variants = fake.variants(fake.data.products.at(-1)!.id);
+  expect(variants.map(({ inventoryItem }) => inventoryItem.tracked)).toEqual([false, false]);
+});
+
+test("eine neue Variante zählt den Bestand wie die vorhandenen", async () => {
+  await importRows({ ID, "Option1 Value": "9 kg", "Variant Price": 1 });
+  expect(fake.variants(product.id).at(-1)!.inventoryItem.tracked).toBe(true);
+});
+
 test("warnt bei Bestand ohne Bestandsverfolgung", () => {
   const row = { Handle: "neu", Title: "Neu", "Inventory Available: Lager": 5 };
   expect(previewOf([row]).products[0]!.warnings).toHaveLength(1);
   const tracked = { ...row, "Variant Inventory Tracker": "shopify" };
   expect(previewOf([tracked]).products[0]!.warnings).toEqual([]);
 });
+
+test.each([
+  { Title: "X".repeat(256) },
+  { "Variant Country of Origin": "XX" },
+  { "Metafield: gt.zahl [number_integer]": 1 },
+  { "Metafield: custom.zahl [number_integer]": 1.5 },
+] as Record<string, Cell>[])(
+  "meldet schon in der Vorschau, was Shopify ablehnen würde: %o",
+  (row) => {
+    const [entry] = previewOf([{ ID, "Variant ID": "1", ...row }]).products;
+    expect(entry!.errors).toHaveLength(1);
+  },
+);
 
 test("meldet Bilder, die Shopify nicht laden konnte", async () => {
   fake.MediaStatus = ({ ids }: Any) => ({

@@ -22,6 +22,7 @@ import {
   neededParts,
 } from "./preview";
 import { type ImportTable, readTable } from "./read-file";
+import { remainingTime } from "./remaining";
 import { type Collection, type Shop, loadCollections } from "./shop";
 import { loadFor } from "./table";
 import { failedMedia, writePlan } from "./write";
@@ -389,6 +390,8 @@ export class ImportView {
     this.total = products.length;
     this.stopped = false;
     const progress = progressView(products.length);
+    const remaining = remainingTime(products.length);
+    let timeLeft = "";
     const stop = button(t().import.stop, () => {
       this.stopped = true;
       stop.disabled = true;
@@ -401,7 +404,7 @@ export class ImportView {
     try {
       for (const [index, { plan, rows }] of products.entries()) {
         if (this.stopped) break;
-        progress.show(t().import.importing(index + 1, products.length), index);
+        progress.show(`${t().import.importing(index + 1, products.length)}${timeLeft}`, index);
         try {
           const mediaIds = await writePlan(plan!);
           const outcome: Outcome = { error: null, notes: [] };
@@ -410,6 +413,10 @@ export class ImportView {
         } catch (error) {
           outcomes.set(rows[0]!, { error: message(error), notes: [t().import.partlySaved] });
         }
+        const ms = remaining.finished(index + 1);
+        // Unter einer Minute steht das auch so da, sonst wird gerundet.
+        const minutes = ms !== null && ms < 60_000 ? 0 : Math.round((ms ?? 0) / 60_000);
+        timeLeft = ms === null ? "" : ` · ${t().import.remaining(minutes)}`;
       }
       stop.remove();
       progress.show(t().import.checking);

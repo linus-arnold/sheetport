@@ -28,6 +28,8 @@ export interface ItemPreview {
   variant?: Variant;
   /** Optionen der Variante, wie sie nach dem Import sein sollen */
   options?: { name: string; value: string }[];
+  /** Ob Shopify den Bestand einer neuen Variante mitzählen soll */
+  tracked?: boolean;
   /** Neues Bild der Variante */
   image?: ImageRef;
   media?: Media;
@@ -910,7 +912,8 @@ class ProductComparison {
         continue;
       }
       const changes = this.variantChanges(line, variant);
-      this.checkTracking(changes, variant, name);
+      const tracked = this.isTracked(line, changes, variant, variants);
+      this.checkTracking(changes, tracked, name);
       if (variant) {
         if (changes.length) {
           this.items.push({
@@ -936,6 +939,7 @@ class ProductComparison {
         action: "create",
         changes,
         options: replace ? [] : this.newOptions(line),
+        tracked,
         ...this.variantImage(line, undefined),
       });
     }
@@ -951,16 +955,30 @@ class ProductComparison {
     }
   }
 
+  /**
+   * Ohne Angabe richtet sich eine neue Variante nach den vorhandenen. Shopify selbst würde
+   * bei einem neuen Produkt die erste Variante nicht mitzählen, alle weiteren aber schon.
+   */
+  private isTracked(
+    line: Line,
+    changes: Change[],
+    variant: Variant | undefined,
+    variants: Variant[],
+  ): boolean {
+    const header = "Variant Inventory Tracker";
+    const change = changes.find((entry) => entry.header === header);
+    if (change) return !isEmpty(change.after);
+    if (variant) return variant.inventoryItem.tracked;
+    const isGiven = line.has(header) && line.text(header) !== "[IGNORE]";
+    return !isGiven && !this.replaced && (variants[0]?.inventoryItem.tracked ?? false);
+  }
+
   /** Ohne Bestandsverfolgung speichert Shopify die Zahl, zählt aber nicht mit. */
-  private checkTracking(changes: Change[], variant: Variant | undefined, name: string): void {
-    const tracker = changes.find(({ header }) => header === "Variant Inventory Tracker");
-    const isTracked = tracker ? !isEmpty(tracker.after) : variant?.inventoryItem.tracked;
+  private checkTracking(changes: Change[], tracked: boolean, name: string): void {
     const setsStock = changes.some(({ header }) =>
       /^(Inventory Available|Variant Inventory (Qty|Adjust)$)/.test(header),
     );
-    if (setsStock && (variant ? isTracked === false : !isTracked)) {
-      this.warnings.push(t().import.notTracked(name));
-    }
+    if (setsStock && !tracked) this.warnings.push(t().import.notTracked(name));
   }
 
   /** Optionen einer neuen Variante */

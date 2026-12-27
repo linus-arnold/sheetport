@@ -53,6 +53,10 @@ const en = {
     start: "Import",
     noWriteAccess: "Sheetport may only read this shop so far",
     importing: (done: number, total: number) => `Importing product ${done} of ${total} …`,
+    remaining: (minutes: number) =>
+      minutes < 1
+        ? "less than a minute left"
+        : `about ${minutes} ${minutes === 1 ? "minute" : "minutes"} left`,
     checking: "Checking the result in Shopify …",
     confirm: (count: number) =>
       count === 1
@@ -175,6 +179,10 @@ const en = {
     lastVariant: "A product needs at least one variant, so not all of them can be deleted",
     notTracked: (variant: string) =>
       `“${variant}”: Shopify does not track this stock, add the column “Variant Inventory Tracker” with “shopify”`,
+    shortNamespace: (label: string) =>
+      `Metafield “${label}”: the part before the dot needs at least 3 characters`,
+    unknownCountry: (code: string) => `“${code}” is not a country code such as DE or US`,
+    titleTooLong: (length: number) => `The title has ${length} characters, Shopify allows 255`,
     adjustWithReplace:
       "“Adjust” columns do not work together with REPLACE, please use the stock itself",
     optionWithoutName: (column: number) =>
@@ -270,6 +278,10 @@ const de: Messages = {
     start: "Importieren",
     noWriteAccess: "Sheetport darf diesen Shop bisher nur lesen",
     importing: (done, total) => `Produkt ${done} von ${total} wird importiert …`,
+    remaining: (minutes) =>
+      minutes < 1
+        ? "noch weniger als 1 Minute"
+        : `noch etwa ${minutes} ${minutes === 1 ? "Minute" : "Minuten"}`,
     checking: "Ergebnis wird in Shopify geprüft …",
     confirm: (count) =>
       count === 1
@@ -392,6 +404,10 @@ const de: Messages = {
     lastVariant: "Ein Produkt braucht mindestens eine Variante, es lassen sich nicht alle löschen",
     notTracked: (variant) =>
       `„${variant}“: Diesen Bestand zählt Shopify nicht mit, ergänze die Spalte „Variant Inventory Tracker“ mit „shopify“`,
+    shortNamespace: (label) =>
+      `Metafeld „${label}“: Der Teil vor dem Punkt braucht mindestens 3 Zeichen`,
+    unknownCountry: (code) => `„${code}“ ist kein Ländercode wie DE oder US`,
+    titleTooLong: (length) => `Der Titel hat ${length} Zeichen, Shopify erlaubt 255`,
     adjustWithReplace:
       "„Adjust“-Spalten gehen nicht zusammen mit REPLACE, bitte den Bestand selbst eintragen",
     optionWithoutName: (column) => `Der Name von Option ${column} fehlt (Option${column} Name)`,
