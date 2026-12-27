@@ -32,12 +32,13 @@ Eintrag den alten und den neuen Wert. Geschrieben wird erst nach einem Klick auf
 und zeigt, was nicht geklappt hat. Das Ergebnis gibt es auch als Datei: deine Tabelle
 mit den zusätzlichen Spalten `Import Result` und `Import Comment`.
 
-- Die Spaltennamen sind dieselben wie bei Matrixify, vorhandene Dateien
-  funktionieren also weiter.
+- Jede Spalte hat einen festen englischen Namen. Daran erkennt Sheetport, welches
+  Feld gemeint ist. Die Reihenfolge der Spalten ist egal.
+- Auch Produktdateien aus Matrixify lassen sich einlesen.
 - Fehlt eine Spalte in der Datei, bleibt das Feld im Shop unverändert. Eine leere
   Zelle leert das Feld, außer bei Pflichtangaben wie Titel, Preis und Bestand.
-- Es gelten die Befehle aus Matrixify, zum Beispiel `MERGE`, `UPDATE`, `REPLACE`
-  und `DELETE`. Ohne Befehl gilt `MERGE`.
+- In der Spalte `Command` steht, was mit einem Eintrag passieren soll, zum Beispiel
+  `MERGE`, `UPDATE`, `REPLACE` oder `DELETE`. Ohne Befehl gilt `MERGE`.
 - `REPLACE` in der Spalte `Command` löscht den Eintrag und legt ihn aus der Datei neu an. Was
   nicht in der Datei steht, geht dabei verloren. Bevor etwas gelöscht wird, fragt
   Sheetport noch einmal extra nach.
@@ -65,8 +66,8 @@ und jedes Produkt in einer eigenen Zeile:
 - `Sort: Position` sortiert die Produkte. Das geht nur, wenn bei `Sort Order` der
   Wert `Manual` steht.
 - Quellen, die andere Apps verwalten, bleiben unverändert.
-- Es gilt der Aufbau des Matrixify-Blatts `Collections`. Die älteren Blätter `Smart
-Collections` und `Custom Collections` liest Sheetport nicht.
+- Das Blatt heißt `Collections`. Dateien mit den Blättern `Smart Collections` oder
+  `Custom Collections` liest Sheetport nicht.
 
 ## Einrichten
 
@@ -108,3 +109,5 @@ npm run dev     # läuft mit dem Demo-Shop der Shopify-Dokumentation, nur lesend
 npm test
 npm run build
 ```
+
+Wie der Code aufgebaut ist und worauf man achten muss, steht in [AGENTS.md](AGENTS.md).

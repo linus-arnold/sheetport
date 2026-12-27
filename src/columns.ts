@@ -112,7 +112,7 @@ const fulfillmentService = (variant: Variant) =>
   variant.inventoryItem.inventoryLevels?.nodes.find((level) => level.location.fulfillmentService)
     ?.location.fulfillmentService?.handle ?? "manual";
 
-/** Shopify übersetzt Kategorien; „ohne Kategorie“ steht wie bei Matrixify auf Englisch in der Datei. */
+/** Shopify übersetzt Kategorien; „ohne Kategorie“ steht immer auf Englisch in der Datei. */
 const categoryText = (category: Product["category"], field: "name" | "fullName") =>
   category && (numericId(category.id) === "na" ? "Uncategorized" : category[field]);
 

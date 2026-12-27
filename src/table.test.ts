@@ -26,7 +26,7 @@ test("Bilder und Varianten teilen sich die Zeilen", () => {
   expect(column("Body HTML")).toEqual(["<p>Text</p>", null, null]);
 });
 
-test("Werte haben das Format von Matrixify", () => {
+test("Werte haben ein festes Format", () => {
   expect(column("Created At")[0]).toBe("2025-05-27 15:33:51 +0200");
   expect(column("Updated At")[0]).toBe("2025-11-12 05:46:29 +0100");
   expect(column("Status")[0]).toBe("Active");
@@ -92,7 +92,7 @@ test("Was nur für Summen oder Filter geladen wurde, bekommt keine eigenen Zeile
   expect(partsFor(columns, [], shop).has("variants")).toBe(true);
 });
 
-test("Spalten stehen in derselben Reihenfolge wie bei Matrixify", () => {
+test("Spalten stehen in fester Reihenfolge", () => {
   const order = [
     "Published: Online Store",
     "Published At: Online Store",

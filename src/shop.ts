@@ -146,7 +146,7 @@ export async function loadCollections(): Promise<Collection[]> {
   }));
 }
 
-/** Diese Namen übersetzt Shopify. In der Datei stehen sie wie bei Matrixify auf Englisch. */
+/** Diese Namen übersetzt Shopify. In der Datei stehen sie immer auf Englisch. */
 const CHANNEL_NAMES: Record<string, string> = {
   online_store: "Online Store",
   pos: "Point of Sale",

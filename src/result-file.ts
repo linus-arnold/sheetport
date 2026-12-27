@@ -10,7 +10,7 @@ export interface Outcome {
   notes: string[];
 }
 
-/** Heißen wie bei Matrixify; ein späterer Import überspringt sie. */
+/** Ein späterer Import überspringt diese Spalten. */
 const RESULT = "Import Result";
 const COMMENT = "Import Comment";
 
