@@ -13,7 +13,7 @@ export const shop: Shop = {
   url: "https://example.com",
   timeZone: "Europe/Berlin",
   currency: "EUR",
-  channels: [{ id: "gid://shopify/Publication/1", name: "Online Store" }],
+  channels: [{ id: "gid://shopify/Publication/1", name: "Online Store", localName: "Onlineshop" }],
   catalogs: [{ id: "k", name: "Schweiz", priceListId: "pl", publicationId: "pub" }],
   locations: [{ id: "gid://shopify/Location/1", name: "Lager", isFulfillmentService: false }],
   productMetafields: [

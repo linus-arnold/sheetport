@@ -31,6 +31,11 @@ export interface Collection {
 }
 
 /** Alles, was die Spaltenauswahl über den Shop wissen muss. */
+/** Vertriebskanal; `name` steht in der Datei, `localName` zeigt der Admin in seiner Sprache. */
+export interface Channel extends Named {
+  localName: string;
+}
+
 export interface Shop {
   id: string;
   name: string;
@@ -38,7 +43,7 @@ export interface Shop {
   timeZone: string;
   /** Währung des Shops, z. B. `EUR` */
   currency: string;
-  channels: Named[];
+  channels: Channel[];
   catalogs: Catalog[];
   locations: Location[];
   productMetafields: MetafieldDefinition[];
@@ -129,6 +134,33 @@ export async function loadCollections(): Promise<Collection[]> {
   }));
 }
 
+/** Diese Namen übersetzt Shopify. In der Datei stehen sie wie bei Matrixify auf Englisch. */
+const CHANNEL_NAMES: Record<string, string> = {
+  online_store: "Online Store",
+  pos: "Point of Sale",
+};
+
+async function loadChannels(): Promise<Channel[]> {
+  const publications = await loadList<Named & { channels: { nodes: { handle: string }[] } }>(
+    "publications",
+    "",
+    "{ id name channels(first: 1) { nodes { handle } } }",
+  );
+  return publications.map(({ id, name, channels }) => ({
+    id,
+    name: CHANNEL_NAMES[channels.nodes[0]?.handle ?? ""] ?? name,
+    localName: name,
+  }));
+}
+
+/** Macht aus „Published: Onlineshop“ den Spaltennamen, den Sheetport überall verwendet. */
+export function standardHeader(header: string, { channels }: Shop): string {
+  const [, prefix, name] = /^((?:Variant )?Published(?: At)?: )(.+)$/.exec(header) ?? [];
+  if (!prefix || channels.some((channel) => channel.name === name)) return header;
+  const channel = channels.find(({ localName }) => localName === name);
+  return channel ? prefix + channel.name : header;
+}
+
 const WRITE_SCOPES = ["write_products", "write_inventory", "write_publications"];
 
 /** Kennung von Sheetport selbst und ob es schreiben darf */
@@ -189,7 +221,7 @@ export async function loadShop(): Promise<Shop> {
         collectionsCount(limit: null) { count }
       }`),
     loadInstallation(),
-    optional("channels", loadList<Named>("publications", "", "{ id name }")),
+    optional("channels", loadChannels()),
     optional("catalogs", loadCatalogs()),
     optional("locations", loadList<Location>("locations", "", "{ id name isFulfillmentService }")),
     optional("metafields", loadDefinitions("PRODUCT")),

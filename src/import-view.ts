@@ -1,4 +1,4 @@
-import { AREAS, type OpenedImport, type Plan, writeEntry } from "./area";
+import { AREAS, type OpenedImport, type Plan, withStandardHeaders, writeEntry } from "./area";
 import {
   actionBar,
   banner,
@@ -306,12 +306,16 @@ export class ImportView {
       const table = await readTable(file, this.area);
       const area = AREAS[table.area];
 
-      const progress = progressView(area.importSize(table, this.shop));
+      const progress = progressView(
+        area.importSize(withStandardHeaders(table, this.shop), this.shop),
+      );
       progress.show(t().import.loadingShop, 0);
       this.busy = progress.node;
       this.render();
-      const opened = await area.open(table, this.shop, (_, loaded) =>
-        progress.show(t().import.loadingShop, loaded),
+      const opened = await area.open(
+        withStandardHeaders(table, this.shop),
+        this.shop,
+        (_, loaded) => progress.show(t().import.loadingShop, loaded),
       );
       if (run === this.run) this.loaded = { table, opened };
     } catch (error) {

@@ -28,7 +28,7 @@ import type { OnProgress } from "./load";
 import type { ProductPlan } from "./plan";
 import { type Preview, buildPreview, neededParts } from "./preview";
 import type { ImportTable } from "./read-file";
-import { type Shop, loadCollections } from "./shop";
+import { type Shop, loadCollections, standardHeader } from "./shop";
 import { type Table, exportTable, loadFor, partsFor } from "./table";
 import { writePlan } from "./write";
 
@@ -62,6 +62,15 @@ export interface Area {
 
 const chosen = <C extends ColumnInfo>(groups: ColumnGroup<C>[], headers: string[]): C[] =>
   groups.flatMap(({ columns }) => columns).filter(({ header }) => headers.includes(header));
+
+/** Übersetzte Kanalnamen gelten auch, außer die Datei hat die Spalte schon unter beiden Namen. */
+export function withStandardHeaders(table: ImportTable, shop: Shop): ImportTable {
+  const headers = table.headers.map((header) => {
+    const standard = standardHeader(header, shop);
+    return table.headers.includes(standard) ? header : standard;
+  });
+  return { ...table, headers };
+}
 
 const products: Area = {
   key: "products",

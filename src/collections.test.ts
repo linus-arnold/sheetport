@@ -1,5 +1,5 @@
 import { beforeEach, expect, test, vi } from "vitest";
-import { AREAS, writeEntry } from "./area";
+import { AREAS, withStandardHeaders, writeEntry } from "./area";
 import { collectionGroups } from "./collection-columns";
 import { arrange } from "./collection-plan";
 import { toCsv, toExcel } from "./file";
@@ -664,6 +664,22 @@ test("Eine Produktdatei wird nie als Kollektionen gelesen und umgekehrt", async 
   await expect(
     open([{ Title: "a", "Rule: Product Column": "Tag" }]).then((opened) => opened.preview()),
   ).rejects.toThrow("altes Matrixify-Format");
+});
+
+test("Übersetzte Kanalnamen meinen dieselbe Spalte", () => {
+  const channel = { id: "1", name: "Online Store", localName: "Onlineshop" };
+  const german = { ...shop, channels: [channel] };
+  const convert = (...headers: string[]) =>
+    withStandardHeaders({ area: "products", headers, rows: [] }, german).headers;
+  expect(convert("Published: Onlineshop", "Variant Published At: Onlineshop", "Tags")).toEqual([
+    "Published: Online Store",
+    "Variant Published At: Online Store",
+    "Tags",
+  ]);
+  expect(convert("Published: Online Store", "Published: Fremd")).toEqual([
+    "Published: Online Store",
+    "Published: Fremd",
+  ]);
 });
 
 test("Positionen sind Plätze, die übrigen Produkte rücken auf", () => {

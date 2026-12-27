@@ -17,7 +17,7 @@ import { type AreaKey, type Language, currentLanguage, setLanguage, t } from "./
 import { ImportView } from "./import-view";
 import { ColumnPicker } from "./picker";
 import { PresetBar } from "./presets";
-import { type Shop, loadShop } from "./shop";
+import { type Shop, loadShop, standardHeader } from "./shop";
 import {
   type ExportChoice,
   loadArea,
@@ -50,6 +50,9 @@ function render(shop: Shop, area: Area, choice: ExportChoice, importView: Import
     selection.textContent = length ? `${columnCount} · ${t().filters.active(length)}` : columnCount;
   };
   const groups = area.groups(shop);
+  // Ältere Vorlagen kennen die Kanäle noch unter ihrem übersetzten Namen.
+  choice.headers = choice.headers.map((header) => standardHeader(header, shop));
+  for (const filter of choice.filters) filter.header = standardHeader(filter.header, shop);
   const picker = new ColumnPicker(groups, (selected, total) => {
     columnCount = t().columnsSelected(selected, total);
     showSelection();

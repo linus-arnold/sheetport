@@ -15,7 +15,10 @@ const collections = [
 ];
 const twoOptions = {
   ...shop,
-  channels: [...shop.channels, { id: "gid://shopify/Publication/2", name: "POS" }],
+  channels: [
+    ...shop.channels,
+    { id: "gid://shopify/Publication/2", name: "POS", localName: "POS" },
+  ],
 };
 
 /**
