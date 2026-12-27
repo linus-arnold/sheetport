@@ -1,16 +1,19 @@
 import { AdminError, adminQuery } from "./admin";
+import { t } from "./i18n";
 
 /** Zusatzdaten, die nur geladen werden, wenn eine gewählte Spalte sie braucht. */
 export type Part =
   | "collections"
   | "media"
   | "channels"
+  | "channelDates"
   | "catalogs"
   | "metafields"
   | "variants"
   | "barcodes"
   | "variantImage"
   | "variantChannels"
+  | "variantChannelDates"
   | "countryCodes"
   | "levels"
   | "prices"
@@ -69,8 +72,8 @@ export interface Product {
   media?: Connection<Media>;
   resourcePublicationsV2?: Connection<PublicationEntry>;
   metafields?: Connection<Metafield>;
-  /** `c0`, `c1` … = im Katalog mit diesem Index enthalten. */
-  [catalogAlias: `c${number}`]: boolean;
+  /** `p0`, `p1` … = im Kanal, `c0`, `c1` … = im Katalog mit diesem Index veröffentlicht */
+  [publicationAlias: `${"p" | "c"}${number}`]: boolean;
 }
 
 export interface Variant {
@@ -113,6 +116,8 @@ export interface Variant {
   media?: Connection<Media>;
   resourcePublicationsV2?: Connection<PublicationEntry>;
   metafields?: Connection<Metafield>;
+  /** `p0`, `p1` … = im Kanal mit diesem Index veröffentlicht */
+  [publicationAlias: `p${number}`]: boolean;
 }
 
 export interface CatalogPrice {
@@ -130,17 +135,19 @@ export interface ExportData {
 }
 
 export interface LoadRequest {
-  search: string;
   parts: ReadonlySet<Part>;
+  channelIds: string[];
+  locationCount: number;
   catalogPublicationIds: (string | null)[];
   priceListIds: string[];
 }
 
-const PRODUCTS_PER_PAGE = 50;
-const PRODUCTS_PER_VARIANT_QUERY = 50;
-const VARIANTS_PER_PAGE = 100;
+/**
+ * Größte Seite, die Shopify erlaubt. Die Kosten steigen viel langsamer als die
+ * Seitengröße, darum ist eine große Seite je Produkt am günstigsten.
+ */
+const PAGE_SIZE = 250;
 const REFERENCES_PER_QUERY = 100;
-const PARALLEL_QUERIES = 3;
 
 /** Unterliste eines Objekts, z. B. die Bilder eines Produkts. */
 interface Nested {
@@ -149,6 +156,8 @@ interface Nested {
   args: string;
   selection: string;
   first: number;
+  /** Nur die erste Seite zählt, nichts nachladen */
+  onlyFirst?: true;
 }
 
 const METAFIELD = "namespace key type value";
@@ -168,12 +177,12 @@ const PRODUCT_LISTS: Partial<Record<Part, Nested>> = {
     first: 25,
   },
   media: { owner: "Product", field: "media", args: ", sortKey: POSITION", selection: MEDIA, first: 25 },
-  channels: {
+  channelDates: {
     owner: "Product",
     field: "resourcePublicationsV2",
     args: ", onlyPublished: false",
     selection: PUBLICATION,
-    first: 20,
+    first: 10,
   },
   metafields: { owner: "Product", field: "metafields", args: "", selection: METAFIELD, first: 50 },
 };
@@ -184,15 +193,22 @@ const VARIANT_LISTS: Partial<Record<Part, Nested>> = {
     field: "barcodes",
     args: "",
     selection: "type value",
-    first: 20,
+    first: 3,
   },
-  variantImage: { owner: "ProductVariant", field: "media", args: "", selection: MEDIA, first: 1 },
-  variantChannels: {
+  variantImage: {
+    owner: "ProductVariant",
+    field: "media",
+    args: "",
+    selection: MEDIA,
+    first: 1,
+    onlyFirst: true,
+  },
+  variantChannelDates: {
     owner: "ProductVariant",
     field: "resourcePublicationsV2",
     args: ", onlyPublished: false",
     selection: PUBLICATION,
-    first: 20,
+    first: 10,
   },
   variantMetafields: {
     owner: "ProductVariant",
@@ -209,7 +225,7 @@ const INVENTORY_LISTS: Partial<Record<Part, Nested>> = {
     field: "countryHarmonizedSystemCodes",
     args: "",
     selection: "countryCode harmonizedSystemCode",
-    first: 10,
+    first: 5,
   },
   levels: {
     owner: "InventoryItem",
@@ -217,14 +233,26 @@ const INVENTORY_LISTS: Partial<Record<Part, Nested>> = {
     args: "",
     selection: `location { id fulfillmentService { handle } }
       quantities(names: ["available", "on_hand", "committed", "reserved", "damaged", "safety_stock", "quality_control", "incoming"]) { name quantity }`,
-    first: 10,
+    first: 5,
   },
 };
 
-const choose = (lists: Partial<Record<Part, Nested>>, parts: ReadonlySet<Part>) =>
-  (Object.entries(lists) as [Part, Nested][])
+/** Jede Unterliste, die nicht auf die erste Seite passt, kostet eine eigene Anfrage. */
+const fit = (count: number) => Math.min(Math.max(count, 1), 50);
+
+function choose(
+  lists: Partial<Record<Part, Nested>>,
+  { parts, channelIds, locationCount }: LoadRequest,
+): Nested[] {
+  const exact: Partial<Record<Part, number>> = {
+    channelDates: fit(channelIds.length),
+    variantChannelDates: fit(channelIds.length),
+    levels: fit(locationCount),
+  };
+  return (Object.entries(lists) as [Part, Nested][])
     .filter(([part]) => parts.has(part))
-    .map(([, nested]) => nested);
+    .map(([part, nested]) => ({ ...nested, first: exact[part] ?? nested.first }));
+}
 
 const listQuery = (nested: Nested, first: number, after = "") =>
   `${nested.field}(first: ${first}${after}${nested.args}) {
@@ -234,8 +262,8 @@ const listQuery = (nested: Nested, first: number, after = "") =>
 /** Lädt den Rest nach, wenn eine Unterliste länger war als die erste Seite. */
 async function completeLists(owner: { id: string }, lists: Nested[]): Promise<void> {
   for (const nested of lists) {
-    // Das Bild der Variante ist absichtlich nur der erste Eintrag.
-    if (nested.first === 1) continue;
+    // Von den Bildern der Variante zählt nur das erste.
+    if (nested.onlyFirst) continue;
     const list = (owner as unknown as Record<string, Connection<unknown>>)[nested.field];
     while (list?.pageInfo.hasNextPage) {
       const { node } = await adminQuery<{ node: Record<string, Connection<unknown>> }>(
@@ -254,7 +282,6 @@ async function completeLists(owner: { id: string }, lists: Nested[]): Promise<vo
 /** Blättert durch eine Liste und halbiert die Seite, wenn sie Shopify zu teuer ist. */
 async function* pages<T>(
   field: string,
-  search: string,
   selection: string,
   size: number,
 ): AsyncGenerator<T[]> {
@@ -264,12 +291,12 @@ async function* pages<T>(
     let list: Connection<T>;
     try {
       ({ list } = await adminQuery<{ list: Connection<T> }>(
-        `query Page($first: Int!, $after: String, $search: String) {
-          list: ${field}(first: $first, after: $after, query: $search) {
+        `query Page($first: Int!, $after: String) {
+          list: ${field}(first: $first, after: $after) {
             nodes { ${selection} } pageInfo { hasNextPage endCursor }
           }
         }`,
-        { first, after, search },
+        { first, after },
       ));
     } catch (error) {
       if (error instanceof AdminError && error.code === "MAX_COST_EXCEEDED" && first > 1) {
@@ -284,54 +311,43 @@ async function* pages<T>(
   }
 }
 
-async function inParallel<T>(items: T[], work: (item: T) => Promise<void>): Promise<void> {
-  const queue = [...items];
-  const worker = async () => {
-    for (let item = queue.shift(); item !== undefined; item = queue.shift()) await work(item);
-  };
-  await Promise.all(Array.from({ length: PARALLEL_QUERIES }, worker));
-}
-
-function chunks<T>(items: T[], size: number): T[][] {
-  const result: T[][] = [];
-  for (let i = 0; i < items.length; i += size) result.push(items.slice(i, i + size));
-  return result;
-}
-
-const numericId = (gid: string) => gid.slice(gid.lastIndexOf("/") + 1);
+/** Fragt je Veröffentlichung ein Ja/Nein ab; das kostet anders als eine Unterliste nichts extra. */
+const publicationFlags = (prefix: "p" | "c", ids: (string | null)[]) =>
+  ids
+    .map((id, index) =>
+      id ? `${prefix}${index}: publishedOnPublication(publicationId: ${JSON.stringify(id)})` : "",
+    )
+    .join("\n");
 
 async function loadProducts(
-  { search, parts, catalogPublicationIds }: LoadRequest,
+  request: LoadRequest,
   onProgress: (count: number) => void,
 ): Promise<Product[]> {
-  const lists = choose(PRODUCT_LISTS, parts);
-  const inCatalog = parts.has("catalogs")
-    ? catalogPublicationIds.map((id, index) =>
-        id ? `c${index}: publishedOnPublication(publicationId: ${JSON.stringify(id)})` : "",
-      )
-    : [];
+  const { parts, channelIds, catalogPublicationIds } = request;
+  const lists = choose(PRODUCT_LISTS, request);
   const selection = `id handle title descriptionHtml vendor productType tags createdAt updatedAt
     status templateSuffix isGiftCard onlineStoreUrl totalInventory
     seo { title description } category { id name fullName } variantsCount { count }
     ${lists.map((nested) => listQuery(nested, nested.first)).join("\n")}
-    ${inCatalog.join("\n")}`;
+    ${parts.has("channels") ? publicationFlags("p", channelIds) : ""}
+    ${parts.has("catalogs") ? publicationFlags("c", catalogPublicationIds) : ""}`;
 
   const products: Product[] = [];
-  for await (const page of pages<Product>("products", search, selection, PRODUCTS_PER_PAGE)) {
+  for await (const page of pages<Product>("products", selection, PAGE_SIZE)) {
     for (const product of page) await completeLists(product, lists);
     products.push(...page);
-    onProgress(products.length);
+    onProgress(page.length);
   }
   return products;
 }
 
 async function loadVariants(
-  products: Product[],
-  parts: ReadonlySet<Part>,
+  request: LoadRequest,
   onProgress: (count: number) => void,
-): Promise<Map<string, Variant[]>> {
-  const lists = choose(VARIANT_LISTS, parts);
-  const itemLists = choose(INVENTORY_LISTS, parts);
+): Promise<Variant[]> {
+  const { parts, channelIds } = request;
+  const lists = choose(VARIANT_LISTS, request);
+  const itemLists = choose(INVENTORY_LISTS, request);
   const selection = `id product { id } position sku price compareAtPrice taxable
     inventoryPolicy inventoryQuantity selectedOptions { name value }
     unitPrice { amount }
@@ -342,37 +358,31 @@ async function loadVariants(
       measurement { weight { value unit } packedDimensions { length width height unit } }
       ${itemLists.map((nested) => listQuery(nested, nested.first)).join("\n")}
     }
-    ${lists.map((nested) => listQuery(nested, nested.first)).join("\n")}`;
+    ${lists.map((nested) => listQuery(nested, nested.first)).join("\n")}
+    ${parts.has("variantChannels") ? publicationFlags("p", channelIds) : ""}`;
 
-  const byProduct = new Map<string, Variant[]>(products.map((product) => [product.id, []]));
-  let count = 0;
-  await inParallel(chunks(products, PRODUCTS_PER_VARIANT_QUERY), async (batch) => {
-    const search = `product_ids:${batch.map((product) => numericId(product.id)).join(",")}`;
-    for await (const page of pages<Variant>(
-      "productVariants",
-      search,
-      selection,
-      VARIANTS_PER_PAGE,
-    )) {
-      for (const variant of page) {
-        await completeLists(variant, lists);
-        await completeLists(variant.inventoryItem, itemLists);
-        byProduct.get(variant.product.id)?.push(variant);
-      }
-      count += page.length;
-      onProgress(count);
+  const variants: Variant[] = [];
+  for await (const page of pages<Variant>("productVariants", selection, PAGE_SIZE)) {
+    for (const variant of page) {
+      await completeLists(variant, lists);
+      await completeLists(variant.inventoryItem, itemLists);
     }
-  });
+    variants.push(...page);
+    onProgress(page.length);
+  }
+  return variants;
+}
 
+function groupVariants(products: Product[], variants: Variant[]): Map<string, Variant[]> {
+  const byProduct = new Map<string, Variant[]>(products.map((product) => [product.id, []]));
+  for (const variant of variants) byProduct.get(variant.product.id)?.push(variant);
   for (const product of products) {
-    const variants = byProduct.get(product.id)!;
-    variants.sort((a, b) => a.position - b.position);
+    const own = byProduct.get(product.id)!;
+    own.sort((a, b) => a.position - b.position);
     // Eine unvollständige Datei würde beim späteren Import Varianten kosten.
-    if (product.variantsCount && product.variantsCount.count !== variants.length) {
-      throw new Error(
-        `„${product.title}“ hat ${product.variantsCount.count} Varianten, Shopify hat aber ` +
-          `${variants.length} geliefert. Bitte in ein paar Minuten noch einmal exportieren.`,
-      );
+    const expected = product.variantsCount?.count ?? own.length;
+    if (expected !== own.length) {
+      throw new Error(t().variantsMissing(product.title, expected, own.length));
     }
   }
   return byProduct;
@@ -436,7 +446,8 @@ async function loadReferences(metafields: Metafield[]): Promise<Map<string, stri
     if (type.endsWith("_reference")) for (const [id] of value.matchAll(GID)) ids.add(id);
   }
   const names = new Map<string, string>();
-  await inParallel(chunks([...ids], REFERENCES_PER_QUERY), async (batch) => {
+  const all = [...ids];
+  for (let start = 0; start < all.length; start += REFERENCES_PER_QUERY) {
     const { nodes } = await adminQuery<{ nodes: (ReferenceNode | null)[] }>(
       `query References($ids: [ID!]!) {
         nodes(ids: $ids) {
@@ -449,35 +460,41 @@ async function loadReferences(metafields: Metafield[]): Promise<Map<string, stri
           ... on Model3d { filename }
         }
       }`,
-      { ids: batch },
+      { ids: all.slice(start, start + REFERENCES_PER_QUERY) },
     );
     for (const node of nodes) {
       const name = node && referenceName(node);
       if (name) names.set(node.id, name);
     }
-  });
+  }
   return names;
 }
 
+/** `loaded` zählt Produkte und Varianten zusammen. */
+export type OnProgress = (text: string, loaded: number) => void;
+
 export async function loadExportData(
   request: LoadRequest,
-  onProgress: (text: string) => void,
+  onProgress: OnProgress,
 ): Promise<ExportData> {
-  const products = await loadProducts(request, (count) => onProgress(`${count} Produkte geladen`));
-  const { parts } = request;
-  const variantsByProduct = parts.has("variants")
-    ? await loadVariants(products, parts, (count) => onProgress(`${count} Varianten geladen`))
+  let loaded = 0;
+  const count = (added: number) => onProgress(t().loading, (loaded += added));
+  const [products, variants] = await Promise.all([
+    loadProducts(request, count),
+    request.parts.has("variants") ? loadVariants(request, count) : null,
+  ]);
+  const variantsByProduct = variants
+    ? groupVariants(products, variants)
     : new Map<string, Variant[]>();
 
   const prices = new Map<string, Map<string, CatalogPrice>>();
-  if (parts.has("prices")) {
-    onProgress("Katalogpreise werden geladen");
+  if (request.parts.has("prices")) {
+    onProgress(t().loadingPrices, loaded);
     for (const id of new Set(request.priceListIds)) prices.set(id, await loadPrices(id));
   }
 
-  const metafields = [
-    ...products.flatMap((product) => product.metafields?.nodes ?? []),
-    ...[...variantsByProduct.values()].flat().flatMap((variant) => variant.metafields?.nodes ?? []),
-  ];
+  const metafields = [...products, ...(variants ?? [])].flatMap(
+    (owner) => owner.metafields?.nodes ?? [],
+  );
   return { products, variantsByProduct, prices, references: await loadReferences(metafields) };
 }

@@ -45,7 +45,7 @@ test("wartet bei Drosselung und fragt noch einmal", async () => {
     extensions: {
       cost: {
         requestedQueryCost: 500,
-        throttleStatus: { currentlyAvailable: 100, restoreRate: 100 },
+        throttleStatus: { currentlyAvailable: 100, maximumAvailable: 2000, restoreRate: 100 },
       },
     },
   };
@@ -62,7 +62,7 @@ test("wartet bei Drosselung und fragt noch einmal", async () => {
 });
 
 /** Punktekonto wie bei Shopify: 2000 Punkte, 100 kommen pro Sekunde dazu. */
-function shopifyWithBudget(cost: number, withCostInfo: boolean) {
+function shopifyWithBudget(cost: number, withCostInfo: boolean, onThrottle = () => {}) {
   let available = 2000;
   let last = Date.now();
   return async () => {
@@ -72,16 +72,18 @@ function shopifyWithBudget(cost: number, withCostInfo: boolean) {
       extensions: {
         cost: {
           requestedQueryCost: cost,
-          throttleStatus: { currentlyAvailable: available, restoreRate: 100 },
+          throttleStatus: { currentlyAvailable: available, maximumAvailable: 2000, restoreRate: 100 },
         },
       },
     };
     if (available < cost) {
+      onThrottle();
       const errors = [{ message: "Throttled", extensions: { code: "THROTTLED" } }];
       return Response.json({ errors, ...(withCostInfo && status) });
     }
     available -= cost;
-    return Response.json({ data: { ok: true } });
+    status.extensions.cost.throttleStatus.currentlyAvailable = available;
+    return Response.json({ data: { ok: true }, ...(withCostInfo && status) });
   };
 }
 
@@ -89,7 +91,8 @@ test.each([true, false])(
   "drei gleichzeitige Reihen teurer Abfragen kommen durch (Kostenangabe: %s)",
   async (withCostInfo) => {
     vi.useFakeTimers();
-    vi.stubGlobal("fetch", shopifyWithBudget(900, withCostInfo));
+    let throttled = 0;
+    vi.stubGlobal("fetch", shopifyWithBudget(900, withCostInfo, () => throttled++));
     let done = 0;
     const worker = async () => {
       for (let i = 0; i < 20; i++) {
@@ -101,6 +104,8 @@ test.each([true, false])(
     await vi.advanceTimersByTimeAsync(15 * 60_000);
     await all;
     expect(done).toBe(60);
+    // Mit Kostenangabe wartet die App von selbst; nur der Start ist noch unbekannt.
+    if (withCostInfo) expect(throttled).toBeLessThanOrEqual(1);
   },
 );
 
@@ -109,7 +114,7 @@ test("gibt auf, wenn Shopify minutenlang nichts mehr beantwortet", async () => {
   vi.stubGlobal("fetch", async () =>
     Response.json({ errors: [{ message: "Throttled", extensions: { code: "THROTTLED" } }] }),
   );
-  const result = expect(adminQuery("{ ok }")).rejects.toThrow("überlastet");
+  const result = expect(adminQuery("{ ok }")).rejects.toMatchObject({ code: "THROTTLED" });
   await vi.advanceTimersByTimeAsync(4 * 60_000);
   await result;
 });

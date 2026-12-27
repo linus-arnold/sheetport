@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import { columnGroups } from "./columns";
 import { toCsv, toExcel } from "./file";
-import { toSearchQuery } from "./filter";
+import { setLanguage } from "./i18n";
 import type { Connection, ExportData, Product, Variant } from "./load";
 import type { Shop } from "./shop";
 import { buildTable } from "./table";
@@ -17,13 +17,11 @@ const shop: Shop = {
   timeZone: "Europe/Berlin",
   channels: [{ id: "gid://shopify/Publication/1", name: "Online Store" }],
   catalogs: [{ id: "k", name: "Schweiz", priceListId: "pl", publicationId: "pub" }],
-  locations: [{ id: "gid://shopify/Location/1", name: "Lager" }],
+  locations: [{ id: "gid://shopify/Location/1", name: "Lager", isFulfillmentService: false }],
   productMetafields: [{ namespace: "custom", key: "blatt", name: "Blatt", type: "file_reference" }],
   variantMetafields: [],
-  collections: [],
-  vendors: [],
-  types: [],
-  tags: [],
+  productCount: 1,
+  variantCount: 2,
   problems: [],
 };
 
@@ -79,6 +77,7 @@ const product: Product = {
   category: { id: "gid://shopify/TaxonomyCategory/aa-1", name: "Kleidung", fullName: "A > B" },
   variantsCount: { count: 2 },
   c0: true,
+  p0: true,
   collections: list(
     { handle: "manuell", ruleSet: null },
     { handle: "automatisch", ruleSet: { appliedDisjunctively: false } },
@@ -174,14 +173,22 @@ test("Excel lehnt zu lange Texte ab, statt sie zu kürzen", () => {
   ).toThrow("Body HTML");
 });
 
-test("Filter werden maskiert", () => {
-  expect(
-    toSearchQuery({
-      status: "active",
-      vendor: 'A "B"',
-      type: "",
-      tag: "",
-      collectionId: "gid://shopify/Collection/7",
-    }),
-  ).toBe('status:active AND vendor:"A \\"B\\"" AND collection_id:7');
+test("Auswahl ist übersetzt, die Datei bleibt englisch", () => {
+  const labels = () => {
+    const columns = columnGroups(shop).flatMap((group) => group.columns);
+    return new Map(columns.map((column) => [column.header, column.label]));
+  };
+  setLanguage("en");
+  const english = labels();
+  setLanguage("de");
+  const german = labels();
+  expect([...german.keys()]).toEqual([...english.keys()]);
+  expect(german.get("Title")).toBe("Titel");
+  expect(german.get("Published: Online Store")).toBe("Veröffentlicht: Online Store");
+  expect(german.get("Price / Schweiz")).toBe("Preis / Schweiz");
+  const sameInBoth = ["ID", "Tags", "Status"];
+  const untranslated = [...german].filter(
+    ([header, label]) => label === english.get(header) && !header.includes("custom."),
+  );
+  expect(untranslated.map(([header]) => header)).toEqual(sameInBoth);
 });

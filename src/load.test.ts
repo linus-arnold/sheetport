@@ -19,7 +19,8 @@ function serve(answer: (request: Request) => unknown) {
 }
 
 const request = {
-  search: "",
+  channelIds: [],
+  locationCount: 1,
   catalogPublicationIds: [],
   priceListIds: [],
 };
@@ -51,7 +52,7 @@ test("verkleinert die Seite, wenn die Abfrage zu teuer ist", async () => {
       : { data: { list: list([]) } };
   });
   await loadExportData({ ...request, parts: new Set() }, () => {});
-  expect(sizes).toEqual([50, 25, 12]);
+  expect(sizes).toEqual([250, 125, 62, 31, 15]);
 });
 
 test("bricht ab, wenn Shopify nicht alle Varianten liefert", async () => {
@@ -65,7 +66,7 @@ test("bricht ab, wenn Shopify nicht alle Varianten liefert", async () => {
   }));
   await expect(
     loadExportData({ ...request, parts: new Set(["variants"]) }, () => {}),
-  ).rejects.toThrow("2 Varianten");
+  ).rejects.toThrow(/Mörtel.* 2 .* 1 /);
 });
 
 test("ersetzt Datei-IDs in Metafeldern durch Dateinamen", async () => {

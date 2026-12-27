@@ -32,17 +32,24 @@ export function button(
   return node;
 }
 
-export interface Option {
-  value: string;
-  label: string;
-}
-
-export function select(label: string, options: Option[], onChange: (value: string) => void): Field {
-  const node = element(
-    "s-select",
-    { label },
-    ...options.map(({ value, label: text }) => element("s-option", { value }, text)),
-  );
-  node.addEventListener("change", () => onChange(node.value));
-  return node;
+/** Umschalter, bei dem alle Möglichkeiten nebeneinander sichtbar sind */
+export function segmented<T extends string>(
+  name: string,
+  label: string,
+  options: { value: T; label: string }[],
+  current: T,
+  onChange: (value: T) => void,
+): HTMLFieldSetElement {
+  const fieldset = document.createElement("fieldset");
+  fieldset.className = "segmented";
+  fieldset.setAttribute("aria-label", label);
+  for (const option of options) {
+    const input = document.createElement("input");
+    input.type = "radio";
+    input.name = name;
+    input.checked = option.value === current;
+    input.addEventListener("change", () => onChange(option.value));
+    fieldset.append(element("label", {}, input, element("span", {}, option.label)));
+  }
+  return fieldset;
 }

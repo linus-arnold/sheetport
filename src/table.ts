@@ -1,6 +1,6 @@
 import { type Column, type Row, expandOtherMetafields } from "./columns";
 import type { Cell } from "./format";
-import { type ExportData, type Part, loadExportData } from "./load";
+import { type ExportData, type OnProgress, type Part, loadExportData } from "./load";
 import type { Shop } from "./shop";
 
 export interface Table {
@@ -40,15 +40,15 @@ export function buildTable(columns: Column[], data: ExportData, shop: Shop): Tab
 
 export async function exportTable(
   columns: Column[],
-  search: string,
   shop: Shop,
-  onProgress: (text: string) => void,
+  onProgress: OnProgress,
 ): Promise<Table> {
   const parts = new Set<Part>(columns.flatMap((column) => column.parts));
   const data = await loadExportData(
     {
-      search,
       parts,
+      channelIds: shop.channels.map((channel) => channel.id),
+      locationCount: shop.locations.length,
       catalogPublicationIds: shop.catalogs.map((catalog) => catalog.publicationId),
       priceListIds: shop.catalogs.flatMap((catalog) => catalog.priceListId ?? []),
     },

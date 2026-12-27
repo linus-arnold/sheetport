@@ -1,3 +1,5 @@
+import { t } from "./i18n";
+
 export const API_VERSION = "2027-01";
 
 /**
@@ -26,7 +28,7 @@ interface GraphQLResponse<T> {
   extensions?: {
     cost?: {
       requestedQueryCost: number;
-      throttleStatus: { currentlyAvailable: number; restoreRate: number };
+      throttleStatus: { currentlyAvailable: number; maximumAvailable: number; restoreRate: number };
     };
   };
 }
@@ -43,21 +45,48 @@ export class AdminError extends Error {
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /**
- * Alle Anfragen teilen sich dasselbe Punktekonto bei Shopify. Darum warten sie
- * auch gemeinsam: Wird eine gedrosselt, halten die anderen ebenfalls an.
+ * Shopify gibt jeder App ein Punktekonto, das sich laufend auffüllt. Alle
+ * Anfragen teilen es sich, darum wird hier gemeinsam Buch geführt und gewartet,
+ * bevor das Konto leer ist.
  */
+const budget = { available: Infinity, maximum: Infinity, restoreRate: 0, updatedAt: 0 };
+/** Was eine Abfrage beim letzten Mal gekostet hat */
+const knownCosts = new Map<string, number>();
 let resumeAt = 0;
 let lastSuccess = 0;
 
-async function waitForBudget(): Promise<void> {
-  while (Date.now() < resumeAt) await sleep(resumeAt - Date.now());
+async function waitForBudget(query: string): Promise<void> {
+  for (;;) {
+    const now = Date.now();
+    if (now < resumeAt) {
+      await sleep(resumeAt - now);
+      continue;
+    }
+    const refilled = ((now - budget.updatedAt) / 1000) * budget.restoreRate;
+    budget.available = Math.min(budget.maximum, budget.available + refilled);
+    budget.updatedAt = now;
+    const missing = (knownCosts.get(query) ?? 0) - budget.available;
+    if (missing <= 0) {
+      budget.available -= knownCosts.get(query) ?? 0;
+      return;
+    }
+    await sleep(Math.ceil((missing / budget.restoreRate) * 1000));
+  }
 }
 
-function pause(response: GraphQLResponse<unknown>): void {
-  const cost = response.extensions?.cost;
-  const missing = cost ? cost.requestedQueryCost - cost.throttleStatus.currentlyAvailable : 0;
-  const seconds = cost ? missing / cost.throttleStatus.restoreRate : 2;
-  resumeAt = Math.max(resumeAt, Date.now() + 1000 * Math.max(1, seconds));
+function updateBudget(query: string, { extensions }: GraphQLResponse<unknown>): void {
+  const cost = extensions?.cost;
+  if (!cost) return;
+  knownCosts.set(query, cost.requestedQueryCost);
+  budget.available = cost.throttleStatus.currentlyAvailable;
+  budget.maximum = cost.throttleStatus.maximumAvailable;
+  budget.restoreRate = cost.throttleStatus.restoreRate;
+  budget.updatedAt = Date.now();
+}
+
+/** Wurde trotzdem gedrosselt, halten alle Anfragen kurz an. */
+function pause(): void {
+  resumeAt = Math.max(resumeAt, Date.now() + 2000);
 }
 
 /** Fragt die Admin-API ab und wartet, wenn Shopify die Anfragen drosselt. */
@@ -68,7 +97,7 @@ export async function adminQuery<T>(
   const started = Date.now();
   let failures = 0;
   for (;;) {
-    await waitForBudget();
+    await waitForBudget(query);
     const response = await fetch(ENDPOINT, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -76,7 +105,7 @@ export async function adminQuery<T>(
     });
     const stalled = Date.now() - Math.max(started, lastSuccess) > MAX_STALL_MS;
     if (response.status === 429 && !stalled) {
-      pause({});
+      pause();
       continue;
     }
     if (!response.ok) {
@@ -84,28 +113,29 @@ export async function adminQuery<T>(
         await sleep(1000 * failures);
         continue;
       }
-      throw new AdminError(`Shopify antwortet mit HTTP ${response.status}`);
+      throw new AdminError(t().httpError(response.status));
     }
     const body = (await response.json()) as GraphQLResponse<T> | GraphQLError[];
     // Der Demo-Shop meldet Fehler als nackte Liste.
     const result: GraphQLResponse<T> = Array.isArray(body) ? { errors: body } : body;
+    updateBudget(query, result);
     if (result.errors?.length) {
       const throttled = result.errors.some(
         ({ message, extensions }) => extensions?.code === "THROTTLED" || message === "Throttled",
       );
       if (throttled && !stalled) {
-        pause(result);
+        pause();
         continue;
       }
       throw new AdminError(
         throttled
-          ? "Shopify ist gerade überlastet und nimmt keine Abfragen an. Bitte versuche es in ein paar Minuten noch einmal."
+          ? t().overloaded
           : result.errors.map((error) => error.message).join("; "),
         result.errors[0]?.extensions?.code,
       );
     }
     if (!result.data) {
-      throw new AdminError("Shopify hat keine Daten geliefert");
+      throw new AdminError(t().noData);
     }
     lastSuccess = Date.now();
     return result.data;

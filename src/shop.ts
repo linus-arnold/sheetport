@@ -1,4 +1,5 @@
 import { adminQuery } from "./admin";
+import { type Messages, t } from "./i18n";
 
 export interface Named {
   id: string;
@@ -17,6 +18,10 @@ export interface MetafieldDefinition {
   type: string;
 }
 
+export interface Location extends Named {
+  isFulfillmentService: boolean;
+}
+
 /** Alles, was die Spaltenauswahl über den Shop wissen muss. */
 export interface Shop {
   name: string;
@@ -24,13 +29,11 @@ export interface Shop {
   timeZone: string;
   channels: Named[];
   catalogs: Catalog[];
-  locations: Named[];
+  locations: Location[];
   productMetafields: MetafieldDefinition[];
   variantMetafields: MetafieldDefinition[];
-  collections: Named[];
-  vendors: string[];
-  types: string[];
-  tags: string[];
+  productCount: number;
+  variantCount: number;
   /** Bereiche, die nicht geladen werden konnten, mit Begründung. */
   problems: string[];
 }
@@ -89,57 +92,47 @@ async function loadDefinitions(ownerType: string): Promise<MetafieldDefinition[]
 
 export async function loadShop(): Promise<Shop> {
   const problems: string[] = [];
-  const optional = async <T>(label: string, load: Promise<T[]>): Promise<T[]> => {
+  const optional = async <T>(
+    area: keyof Messages["areas"],
+    load: Promise<T[]>,
+  ): Promise<T[]> => {
     try {
       return await load;
     } catch (error) {
-      problems.push(`${label}: ${error instanceof Error ? error.message : String(error)}`);
+      problems.push(`${t().areas[area]}: ${error instanceof Error ? error.message : String(error)}`);
       return [];
     }
   };
 
-  const [
-    { shop },
-    channels,
-    catalogs,
-    locations,
-    productMetafields,
-    variantMetafields,
-    collections,
-    vendors,
-    types,
-    tags,
-  ] = await Promise.all([
-    adminQuery<{
-      shop: { name: string; ianaTimezone: string; primaryDomain: { url: string } };
-    }>("{ shop { name ianaTimezone primaryDomain { url } } }"),
-    optional("Vertriebskanäle", loadList<Named>("publications", "", "{ id name }")),
-    optional("Kataloge", loadCatalogs()),
-    optional("Standorte", loadList<Named>("locations", "", "{ id name }")),
-    optional("Metafelder", loadDefinitions("PRODUCT")),
-    optional("Varianten-Metafelder", loadDefinitions("PRODUCTVARIANT")),
-    optional(
-      "Kollektionen",
-      loadList<{ id: string; title: string }>("collections", ", sortKey: TITLE", "{ id title }"),
-    ),
-    optional("Hersteller", loadList<string>("productVendors", "", "")),
-    optional("Produkttypen", loadList<string>("productTypes", "", "")),
-    optional("Tags", loadList<string>("productTags", "", "")),
-  ]);
+  const [info, channels, catalogs, locations, productMetafields, variantMetafields] =
+    await Promise.all([
+      adminQuery<{
+        shop: { name: string; ianaTimezone: string; primaryDomain: { url: string } };
+        productsCount: { count: number } | null;
+        productVariantsCount: { count: number } | null;
+      }>(`{
+        shop { name ianaTimezone primaryDomain { url } }
+        productsCount(limit: null) { count }
+        productVariantsCount(limit: null) { count }
+      }`),
+      optional("channels", loadList<Named>("publications", "", "{ id name }")),
+      optional("catalogs", loadCatalogs()),
+      optional("locations", loadList<Location>("locations", "", "{ id name isFulfillmentService }")),
+      optional("metafields", loadDefinitions("PRODUCT")),
+      optional("variantMetafields", loadDefinitions("PRODUCTVARIANT")),
+    ]);
 
   return {
-    name: shop.name,
-    url: shop.primaryDomain.url,
-    timeZone: shop.ianaTimezone,
+    name: info.shop.name,
+    url: info.shop.primaryDomain.url,
+    timeZone: info.shop.ianaTimezone,
+    productCount: info.productsCount?.count ?? 0,
+    variantCount: info.productVariantsCount?.count ?? 0,
     channels,
     catalogs,
     locations,
     productMetafields,
     variantMetafields,
-    collections: collections.map(({ id, title }) => ({ id, name: title })),
-    vendors: vendors.filter(Boolean),
-    types: types.filter(Boolean),
-    tags,
     problems,
   };
 }

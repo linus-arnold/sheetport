@@ -1,3 +1,4 @@
+import { type GroupKey, columnName, t } from "./i18n";
 import { type Cell, amount, dateFormatter, numericId } from "./format";
 import type {
   ExportData,
@@ -24,14 +25,14 @@ export interface Row {
 
 export interface Column {
   header: string;
-  /** Beschriftung in der Auswahl, wenn sie von der Spaltenüberschrift abweicht */
-  label?: string;
+  /** Name in der Auswahl in der gewählten Sprache */
+  label: string;
   parts: Part[];
   value: (row: Row) => Cell;
 }
 
 export interface ColumnGroup {
-  title: string;
+  key: GroupKey;
   columns: Column[];
 }
 
@@ -62,10 +63,16 @@ const productColumn = (
   header: string,
   value: (product: Product, row: Row) => Cell,
   ...parts: Part[]
-): Column => ({ header, parts, value: (row) => value(row.product, row) });
+): Column => ({
+  header,
+  label: columnName(header),
+  parts,
+  value: (row) => value(row.product, row),
+});
 
 const mediaColumn = (header: string, value: (media: Media, row: Row) => Cell): Column => ({
   header,
+  label: columnName(header),
   parts: ["media"],
   value: (row) => (row.media ? value(row.media, row) : null),
 });
@@ -76,6 +83,7 @@ const variantColumn = (
   ...parts: Part[]
 ): Column => ({
   header,
+  label: columnName(header),
   parts: ["variants", ...parts],
   value: (row) => (row.variant ? value(row.variant, row) : null),
 });
@@ -112,28 +120,44 @@ const unit = (value: string | null | undefined) => value?.toLowerCase() ?? null;
 const unitMeasure = ({ unitPriceMeasurement }: Variant) =>
   unitPriceMeasurement?.quantityUnit ? unitPriceMeasurement : null;
 
-function publicationColumns(
-  prefix: string,
-  shop: Shop,
-  part: Part,
-  entries: (row: Row) => PublicationEntry[] | undefined,
-): Column[] {
+function channelColumns(shop: Shop): Column[] {
   const date = dateFormatter(shop.timeZone);
-  const parts: Part[] = part === "variantChannels" ? ["variants", part] : [part];
-  const find = (row: Row, id: string) => entries(row)?.find((e) => e.publication.id === id);
   return [
-    ...shop.channels.map(({ id, name }) => ({
-      header: `${prefix}Published: ${name}`,
-      parts,
-      value: (row: Row) => (entries(row) ? (find(row, id)?.isPublished ?? false) : null),
-    })),
-    ...shop.channels.map(({ id, name }) => ({
-      header: `${prefix}Published At: ${name}`,
-      parts,
-      value: (row: Row) => date(find(row, id)?.publishDate ?? null),
-    })),
+    ...shop.channels.map(({ name }, index) =>
+      productColumn(`Published: ${name}`, (product) => product[`p${index}`] ?? null, "channels"),
+    ),
+    ...shop.channels.map(({ id, name }) =>
+      productColumn(
+        `Published At: ${name}`,
+        (product) => date(publishDate(product.resourcePublicationsV2?.nodes, id)),
+        "channelDates",
+      ),
+    ),
   ];
 }
+
+function variantChannelColumns(shop: Shop): Column[] {
+  const date = dateFormatter(shop.timeZone);
+  return [
+    ...shop.channels.map(({ name }, index) =>
+      variantColumn(
+        `Variant Published: ${name}`,
+        (variant) => variant[`p${index}`] ?? null,
+        "variantChannels",
+      ),
+    ),
+    ...shop.channels.map(({ id, name }) =>
+      variantColumn(
+        `Variant Published At: ${name}`,
+        (variant) => date(publishDate(variant.resourcePublicationsV2?.nodes, id)),
+        "variantChannelDates",
+      ),
+    ),
+  ];
+}
+
+const publishDate = (entries: PublicationEntry[] | undefined, channelId: string) =>
+  entries?.find((entry) => entry.publication.id === channelId)?.publishDate ?? null;
 
 /** Bestandsarten; ohne `adjustable` kennt die Tabelle keine Korrekturspalte. */
 const QUANTITIES = [
@@ -225,7 +249,7 @@ function metafieldColumn(
   const id = metafieldId(field);
   return {
     header,
-    ...(label && { label: `${label} (${field.namespace}.${field.key})` }),
+    label: label ? `${label} (${field.namespace}.${field.key})` : header,
     parts: metafieldParts(ofVariant),
     value: (row) => {
       const metafield = metafieldsOf(row, ofVariant).find((entry) => metafieldId(entry) === id);
@@ -239,7 +263,7 @@ function metafieldColumns(definitions: MetafieldDefinition[], ofVariant: boolean
     ...definitions.map((definition) => metafieldColumn(definition, ofVariant, definition.name)),
     {
       header: ofVariant ? OTHER_VARIANT_METAFIELDS : OTHER_METAFIELDS,
-      label: "Alle weiteren Metafelder ohne Definition",
+      label: t().otherMetafields,
       parts: metafieldParts(ofVariant),
       value: () => null,
     },
@@ -283,7 +307,7 @@ export function columnGroups(shop: Shop): ColumnGroup[] {
 
   return [
     {
-      title: "Grunddaten",
+      key: "basic",
       columns: [
         productColumn("ID", (product) => numericId(product.id)),
         productColumn("Handle", (product) => product.handle),
@@ -304,37 +328,32 @@ export function columnGroups(shop: Shop): ColumnGroup[] {
           (product) => product.onlineStoreUrl ?? `${shop.url}/products/${product.handle}`,
         ),
         productColumn("Total Inventory Qty", (product) => product.totalInventory),
-        { header: "Row #", parts: [], value: (row) => row.number },
-        { header: "Top Row", parts: [], value: (row) => row.isTopRow || null },
+        productColumn("Row #", (_, row) => row.number),
+        productColumn("Top Row", (_, row) => row.isTopRow || null),
       ],
     },
     {
-      title: "SEO",
+      key: "seo",
       columns: [
         {
           ...productColumn("Metafield: title_tag [string]", (product) => product.seo.title),
-          label: "SEO-Titel",
+          label: columnName("SEO Title"),
         },
         {
           ...productColumn(
             "Metafield: description_tag [string]",
             (product) => product.seo.description,
           ),
-          label: "SEO-Beschreibung",
+          label: columnName("SEO Description"),
         },
       ],
     },
     {
-      title: "Vertriebskanäle",
-      columns: publicationColumns(
-        "",
-        shop,
-        "channels",
-        (row) => row.product.resourcePublicationsV2?.nodes,
-      ),
+      key: "channels",
+      columns: channelColumns(shop),
     },
     {
-      title: "Kategorie",
+      key: "category",
       columns: [
         productColumn("Category: ID", ({ category }) => category && numericId(category.id)),
         productColumn("Category: Name", ({ category }) => category?.name ?? null),
@@ -342,7 +361,7 @@ export function columnGroups(shop: Shop): ColumnGroup[] {
       ],
     },
     {
-      title: "Kollektionen",
+      key: "collections",
       columns: [
         productColumn("Collections", (product) => collectionHandles(product), "collections"),
         productColumn(
@@ -358,7 +377,7 @@ export function columnGroups(shop: Shop): ColumnGroup[] {
       ],
     },
     {
-      title: "Bilder und Medien",
+      key: "media",
       columns: [
         mediaColumn("Image Type", (media) => media.mediaContentType),
         mediaColumn("Image Src", mediaUrl),
@@ -376,7 +395,7 @@ export function columnGroups(shop: Shop): ColumnGroup[] {
       ],
     },
     {
-      title: "Varianten und Bestand",
+      key: "variants",
       columns: [
         variantColumn("Variant Inventory Item ID", ({ inventoryItem }) =>
           numericId(inventoryItem.id),
@@ -400,28 +419,30 @@ export function columnGroups(shop: Shop): ColumnGroup[] {
         variantColumn("Variant Inventory Policy", (variant) =>
           variant.inventoryPolicy.toLowerCase(),
         ),
-        variantColumn("Variant Fulfillment Service", fulfillmentService, "levels"),
+        variantColumn(
+          "Variant Fulfillment Service",
+          fulfillmentService,
+          // Ohne Dienstleister im Shop ist die Antwort immer „manual“.
+          ...(shop.locations.some((location) => location.isFulfillmentService)
+            ? (["levels"] as const)
+            : []),
+        ),
         variantColumn("Variant Inventory Qty", (variant) => variant.inventoryQuantity),
         variantColumn("Variant Inventory Adjust", () => null),
       ],
     },
     {
-      title: "Vertriebskanäle der Varianten",
-      columns: publicationColumns(
-        "Variant ",
-        shop,
-        "variantChannels",
-        (row) => row.variant?.resourcePublicationsV2?.nodes,
-      ),
+      key: "variantChannels",
+      columns: variantChannelColumns(shop),
     },
     {
-      title: "Einkaufspreis",
+      key: "cost",
       columns: [
         variantColumn("Variant Cost", ({ inventoryItem }) => amount(inventoryItem.unitCost?.amount)),
       ],
     },
     {
-      title: "Versand",
+      key: "shipping",
       columns: [
         variantColumn(
           "Variant Requires Shipping",
@@ -446,7 +467,7 @@ export function columnGroups(shop: Shop): ColumnGroup[] {
       ],
     },
     {
-      title: "Zoll",
+      key: "customs",
       columns: [
         variantColumn(
           "Variant Country of Origin",
@@ -470,10 +491,10 @@ export function columnGroups(shop: Shop): ColumnGroup[] {
         ),
       ],
     },
-    { title: "Bestand je Standort", columns: inventoryColumns(shop) },
-    { title: "Preise je Katalog", columns: catalogColumns(shop) },
+    { key: "levels", columns: inventoryColumns(shop) },
+    { key: "catalogs", columns: catalogColumns(shop) },
     {
-      title: "Grundpreis",
+      key: "unitPrice",
       columns: [
         variantColumn("Variant Unit Price", (variant) => amount(variant.unitPrice?.amount)),
         variantColumn(
@@ -492,7 +513,7 @@ export function columnGroups(shop: Shop): ColumnGroup[] {
         ),
       ],
     },
-    { title: "Metafelder", columns: metafieldColumns(shop.productMetafields, false) },
-    { title: "Metafelder der Varianten", columns: metafieldColumns(shop.variantMetafields, true) },
+    { key: "metafields", columns: metafieldColumns(shop.productMetafields, false) },
+    { key: "variantMetafields", columns: metafieldColumns(shop.variantMetafields, true) },
   ];
 }

@@ -1,5 +1,6 @@
 import { type Column, type ColumnGroup, REQUIRED_HEADERS } from "./columns";
 import { type Field, button, element } from "./dom";
+import { t } from "./i18n";
 
 interface GroupView {
   node: HTMLElement;
@@ -15,28 +16,28 @@ export class ColumnPicker {
   readonly node = element("s-stack", { gap: "base" });
   private readonly selected = new Set<string>(REQUIRED_HEADERS);
   private readonly views: GroupView[];
-  private readonly summary = element("s-text", { color: "subdued" });
 
-  constructor(private readonly groups: ColumnGroup[]) {
+  constructor(
+    private readonly groups: ColumnGroup[],
+    private readonly onChange: (selected: number, total: number) => void,
+  ) {
     this.views = groups.filter((group) => group.columns.length).map((group) => this.group(group));
     const search = element("s-search-field", {
-      label: "Spalten durchsuchen",
+      label: t().searchColumns,
       labelaccessibilityvisibility: "exclusive",
-      placeholder: "Spalten durchsuchen",
+      placeholder: t().searchColumns,
     });
     search.addEventListener("input", () => this.search(search.value));
     this.node.append(
       element(
-        "s-stack",
-        { direction: "inline", gap: "small", alignitems: "center" },
-        button("Alle auswählen", () => this.toggle(this.allColumns(), true)),
-        button("Auswahl aufheben", () => this.toggle(this.allColumns(), false)),
-        this.summary,
+        "div",
+        { class: "picker-tools" },
+        element("div", { class: "picker-search" }, search),
+        button(t().selectAll, () => this.toggle(this.allColumns(), true)),
+        button(t().clearSelection, () => this.toggle(this.allColumns(), false)),
       ),
-      search,
       ...this.views.map((view) => view.node),
     );
-    this.update();
   }
 
   get columns(): Column[] {
@@ -61,7 +62,8 @@ export class ColumnPicker {
     this.update();
   }
 
-  private group({ title, columns }: ColumnGroup): GroupView {
+  private group({ key, columns }: ColumnGroup): GroupView {
+    const title = t().groups[key];
     const checkbox = element("s-checkbox", { label: title });
     checkbox.addEventListener("change", () => this.toggle(columns, checkbox.checked));
     const badge = element("s-badge");
@@ -70,13 +72,13 @@ export class ColumnPicker {
     const setOpen = (open: boolean) => {
       list.hidden = !open;
       expand.setAttribute("icon", open ? "chevron-up" : "chevron-down");
-      expand.setAttribute("accessibilitylabel", `${title} ${open ? "zuklappen" : "aufklappen"}`);
+      expand.setAttribute("accessibilitylabel", open ? t().collapse(title) : t().expand(title));
     };
     setOpen(false);
 
     const views = columns.map((column) => {
       const box = element("s-checkbox", {
-        label: column.label ?? column.header,
+        label: column.label,
         disabled: REQUIRED_HEADERS.has(column.header),
       });
       box.addEventListener("change", () => this.toggle([column], box.checked));
@@ -100,7 +102,7 @@ export class ColumnPicker {
       let visible = 0;
       for (const { column, node } of view.columns) {
         const matches =
-          groupMatches || `${column.header} ${column.label ?? ""}`.toLowerCase().includes(needle);
+          groupMatches || `${column.header} ${column.label}`.toLowerCase().includes(needle);
         node.hidden = !matches;
         if (matches) visible++;
       }
@@ -120,8 +122,8 @@ export class ColumnPicker {
       total += count;
       view.checkbox.checked = count === view.columns.length;
       view.checkbox.indeterminate = count > 0 && count < view.columns.length;
-      view.badge.textContent = `${count} von ${view.columns.length}`;
+      view.badge.textContent = t().count(count, view.columns.length);
     }
-    this.summary.textContent = `${total} von ${this.allColumns().length} Spalten ausgewählt`;
+    this.onChange(total, this.allColumns().length);
   }
 }

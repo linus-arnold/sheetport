@@ -1,5 +1,6 @@
 import writeExcelFile from "write-excel-file/universal";
 import type { Cell } from "./format";
+import { t } from "./i18n";
 import type { Table } from "./table";
 
 export type FileFormat = "xlsx" | "csv";
@@ -17,17 +18,14 @@ function excelCell(cell: Cell, header: string) {
   const value = cell.replace(FORBIDDEN_IN_XML, "");
   // Kürzen würde beim späteren Import Text im Shop löschen.
   if (value.length > EXCEL_MAX_TEXT) {
-    throw new Error(
-      `Ein Text in der Spalte „${header}“ ist länger, als eine Excel-Zelle erlaubt. ` +
-        "Bitte exportiere als CSV oder ohne diese Spalte.",
-    );
+    throw new Error(t().textTooLong(header));
   }
   return { value, type: String };
 }
 
 export function toExcel({ headers, rows }: Table): Promise<Blob> {
   if (rows.length >= EXCEL_MAX_ROWS) {
-    throw new Error("Das sind mehr Zeilen, als Excel erlaubt. Bitte filtere oder nimm CSV.");
+    throw new Error(t().tooManyRows);
   }
   return writeExcelFile(
     [

@@ -12,8 +12,7 @@ sich eingebettet im Shopify-Admin.
 - Excel oder CSV mit frei wählbaren Spalten: Grunddaten, SEO, Vertriebskanäle, Kategorie,
   Kollektionen, Medien, Varianten, Einkaufspreis, Versand, Zoll, Bestand je Standort,
   Katalogpreise, Grundpreis und Metafelder.
-- Filter nach Status, Hersteller, Produkttyp, Tag und Kollektion.
-- Vorlagen für Spalten, Filter und Format. Sie liegen nur im eigenen Browser.
+- Oberfläche auf Englisch und Deutsch. Die Spaltennamen in der Datei sind immer englisch.
 - Spaltennamen und Zeilenaufbau folgen dem Format von Matrixify: Bilder und Varianten eines
   Produkts teilen sich die Zeilen, Produktdaten wiederholen sich.
 - `Adjust`-Spalten sind immer leer, sie sind zum Ausfüllen für einen Import gedacht.
