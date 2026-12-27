@@ -109,7 +109,9 @@ export async function adminQuery<T>(
       continue;
     }
     if (!response.ok) {
-      if (response.status >= 500 && ++failures < MAX_FAILURES) {
+      // Alle Abfragen lesen nur, ein neuer Versuch schadet also nie. Ohne Rechte hilft er nicht.
+      const denied = response.status === 401 || response.status === 403;
+      if (!denied && ++failures < MAX_FAILURES) {
         await sleep(1000 * failures);
         continue;
       }

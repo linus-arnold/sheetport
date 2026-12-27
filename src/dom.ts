@@ -53,3 +53,22 @@ export function segmented<T extends string>(
   }
   return fieldset;
 }
+
+export const message = (error: unknown): string =>
+  error instanceof Error ? error.message : String(error);
+
+export const banner = (tone: string, heading: string, text = ""): Field =>
+  element("s-banner", { tone, heading }, text);
+
+export function progressView(total: number) {
+  const text = element("span");
+  const bar = document.createElement("progress");
+  bar.max = Math.max(1, total);
+  const node = element("div", { class: "progress", role: "status" }, text, bar);
+  const show = (label: string, loaded?: number) => {
+    text.textContent = label;
+    if (loaded === undefined) bar.removeAttribute("value");
+    else bar.value = loaded;
+  };
+  return { node, show };
+}

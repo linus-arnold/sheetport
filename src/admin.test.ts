@@ -118,3 +118,12 @@ test("gibt auf, wenn Shopify minutenlang nichts mehr beantwortet", async () => {
   await vi.advanceTimersByTimeAsync(4 * 60_000);
   await result;
 });
+
+test("wiederholt eine Abfrage nach einem einzelnen HTTP-Aussetzer", async () => {
+  vi.useFakeTimers();
+  const answers = [new Response("", { status: 422 }), Response.json({ data: { ok: true } })];
+  vi.stubGlobal("fetch", async () => answers.shift());
+  const result = expect(adminQuery("{ ok }")).resolves.toEqual({ ok: true });
+  await vi.advanceTimersByTimeAsync(5000);
+  await result;
+});

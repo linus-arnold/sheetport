@@ -1,4 +1,4 @@
-import { type GroupKey, columnName, t } from "./i18n";
+import { type GroupKey, columnName, currentLanguage, t } from "./i18n";
 import { type Cell, amount, dateFormatter, numericId } from "./format";
 import type {
   ExportData,
@@ -11,6 +11,7 @@ import type {
   Variant,
 } from "./load";
 import type { MetafieldDefinition, Shop } from "./shop";
+import { METAFIELD_HEADER } from "./values";
 
 /** Eine Tabellenzeile: n-tes Bild und n-te Variante eines Produkts teilen sich die Zeile. */
 export interface Row {
@@ -516,4 +517,32 @@ export function columnGroups(shop: Shop): ColumnGroup[] {
     { key: "metafields", columns: metafieldColumns(shop.productMetafields, false) },
     { key: "variantMetafields", columns: metafieldColumns(shop.variantMetafields, true) },
   ];
+}
+
+const columnsByShop = new WeakMap<Shop, { language: string; columns: Map<string, Column> }>();
+
+/** Spalte zu einer Überschrift aus einer Datei; auch für Metafelder ohne Definition. */
+export function columnFor(header: string, shop: Shop): Column | undefined {
+  let known = columnsByShop.get(shop);
+  if (known?.language !== currentLanguage()) {
+    const columns = columnGroups(shop).flatMap((group) => group.columns);
+    known = {
+      language: currentLanguage(),
+      columns: new Map(columns.map((column) => [column.header, column])),
+    };
+    columnsByShop.set(shop, known);
+  }
+  const column = known!.columns.get(header);
+  if (column) return column;
+
+  const [, ofVariant, name, type = ""] = METAFIELD_HEADER.exec(header) ?? [];
+  if (!name || name === "*") return undefined;
+  const parts = name.split(/(?<!\\)\./).map((part) => part.replaceAll("\\.", "."));
+  const key = parts.pop()!;
+  const field = { namespace: parts.join(".") || "global", key, type };
+  const definition = (ofVariant ? shop.variantMetafields : shop.productMetafields).find(
+    (entry) => metafieldId(entry) === metafieldId(field),
+  );
+  // Der Name in der Datei bleibt, sonst fände sich die Spalte nicht wieder.
+  return { ...metafieldColumn(field, Boolean(ofVariant), definition?.name), header };
 }

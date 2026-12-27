@@ -22,6 +22,12 @@ export interface Location extends Named {
   isFulfillmentService: boolean;
 }
 
+export interface Collection {
+  handle: string;
+  title: string;
+  isSmart: boolean;
+}
+
 /** Alles, was die Spaltenauswahl über den Shop wissen muss. */
 export interface Shop {
   name: string;
@@ -88,6 +94,19 @@ async function loadDefinitions(ownerType: string): Promise<MetafieldDefinition[]
     type: { name: string };
   }>("metafieldDefinitions", `, ownerType: ${ownerType}`, "{ namespace key name type { name } }");
   return definitions.map((definition) => ({ ...definition, type: definition.type.name }));
+}
+
+export async function loadCollections(): Promise<Collection[]> {
+  const collections = await loadList<{
+    handle: string;
+    title: string;
+    ruleSet: { appliedDisjunctively: boolean } | null;
+  }>("collections", "", "{ handle title ruleSet { appliedDisjunctively } }");
+  return collections.map(({ handle, title, ruleSet }) => ({
+    handle,
+    title,
+    isSmart: ruleSet !== null,
+  }));
 }
 
 export async function loadShop(): Promise<Shop> {

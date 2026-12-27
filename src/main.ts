@@ -1,8 +1,9 @@
 import "./style.css";
 import { columnGroups } from "./columns";
-import { element, segmented } from "./dom";
+import { banner, element, message, progressView, segmented } from "./dom";
 import { type FileFormat, download, exportFileName, toCsv, toExcel } from "./file";
 import { type Language, currentLanguage, setLanguage, t } from "./i18n";
+import { ImportView } from "./import-view";
 import { ColumnPicker } from "./picker";
 import { type Shop, loadShop } from "./shop";
 import { exportTable } from "./table";
@@ -15,25 +16,8 @@ interface Choice {
   format: FileFormat;
 }
 
-const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
-
-const banner = (tone: string, heading: string, text = "") =>
-  element("s-banner", { tone, heading }, text);
-
-function progressView(total: number) {
-  const text = element("span");
-  const bar = document.createElement("progress");
-  bar.max = Math.max(1, total);
-  const node = element("div", { class: "progress", role: "status" }, text, bar);
-  const show = (label: string, loaded?: number) => {
-    text.textContent = label;
-    if (loaded === undefined) bar.removeAttribute("value");
-    else bar.value = loaded;
-  };
-  return { node, show };
-}
-
-function render(shop: Shop, choice: Choice): void {
+function render(shop: Shop, choice: Choice, importView: ImportView): void {
+  importView.render();
   document.documentElement.lang = currentLanguage();
 
   const selection = element("span");
@@ -52,10 +36,8 @@ function render(shop: Shop, choice: Choice): void {
     currentLanguage(),
     (language) => {
       setLanguage(language);
-      render(shop, {
-        headers: picker.columns.map((column) => column.header),
-        format: choice.format,
-      });
+      const headers = picker.columns.map((column) => column.header);
+      render(shop, { headers, format: choice.format }, importView);
     },
   );
   const formatField = segmented<FileFormat>(
@@ -128,17 +110,22 @@ function render(shop: Shop, choice: Choice): void {
     ...(shop.problems.length
       ? [banner("warning", t().missingAreas, shop.problems.join(" · "))]
       : []),
-    element(
-      "s-section",
-      { heading: t().exportProducts },
-      ...(hint ? [element("p", { class: "hint" }, hint)] : []),
-      picker.node,
-    ),
+    importView.node,
     element(
       "div",
-      { class: "export-bar" },
-      element("div", { class: "export-controls" }, selection, formatField, exportButton),
-      status,
+      { class: "export" },
+      element(
+        "s-section",
+        { heading: t().exportProducts },
+        ...(hint ? [element("p", { class: "hint" }, hint)] : []),
+        picker.node,
+      ),
+      element(
+        "div",
+        { class: "export-bar" },
+        element("div", { class: "export-controls" }, selection, formatField, exportButton),
+        status,
+      ),
     ),
   );
 }
@@ -152,10 +139,8 @@ async function init(): Promise<void> {
   try {
     const shop = await loadShop();
     const basic = columnGroups(shop).find((group) => group.key === "basic")!;
-    render(shop, {
-      headers: basic.columns.map((column) => column.header),
-      format: "xlsx",
-    });
+    const headers = basic.columns.map((column) => column.header);
+    render(shop, { headers, format: "xlsx" }, new ImportView(shop));
   } catch (error) {
     app.replaceChildren(banner("critical", t().noConnection, message(error)));
   }

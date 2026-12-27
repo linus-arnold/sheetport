@@ -38,13 +38,12 @@ export function buildTable(columns: Column[], data: ExportData, shop: Shop): Tab
   };
 }
 
-export async function exportTable(
-  columns: Column[],
+export function loadFor(
+  parts: ReadonlySet<Part>,
   shop: Shop,
   onProgress: OnProgress,
-): Promise<Table> {
-  const parts = new Set<Part>(columns.flatMap((column) => column.parts));
-  const data = await loadExportData(
+): Promise<ExportData> {
+  return loadExportData(
     {
       parts,
       channelIds: shop.channels.map((channel) => channel.id),
@@ -54,5 +53,13 @@ export async function exportTable(
     },
     onProgress,
   );
-  return buildTable(columns, data, shop);
+}
+
+export async function exportTable(
+  columns: Column[],
+  shop: Shop,
+  onProgress: OnProgress,
+): Promise<Table> {
+  const parts = new Set<Part>(columns.flatMap((column) => column.parts));
+  return buildTable(columns, await loadFor(parts, shop, onProgress), shop);
 }
