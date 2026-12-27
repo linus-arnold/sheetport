@@ -39,33 +39,34 @@ async function run<T extends object>(
 
 const PRODUCT_RESULT = `id
   variants(first: 1) { nodes { id inventoryItem { id } } }
-  media(last: $mediaCount) { nodes { id } }`;
+  media(first: 250) @include(if: $withMedia) { nodes { id } }`;
 
 interface ProductResult {
   product: {
     id: string;
     variants: { nodes: { id: string; inventoryItem: { id: string } }[] };
-    media: { nodes: { id: string }[] };
+    /** Alle Bilder in ihrer Reihenfolge; `last` lehnt Shopify an dieser Stelle ab. */
+    media?: { nodes: { id: string }[] };
   };
 }
 
 async function writeProduct({ productId, input, newImages }: ProductPlan, options: OptionInput[]) {
   const media = newImages;
-  const mediaCount = Math.max(1, media.length);
+  const withMedia = media.length > 0;
   if (productId) {
     const { product } = await run<ProductResult>(
-      `mutation UpdateProduct($product: ProductUpdateInput!, $media: [CreateMediaInput!], $mediaCount: Int!) {
+      `mutation UpdateProduct($product: ProductUpdateInput!, $media: [CreateMediaInput!], $withMedia: Boolean!) {
         result: productUpdate(product: $product, media: $media) {
           product { ${PRODUCT_RESULT} }
           userErrors { field message }
         }
       }`,
-      { product: { id: productId, ...input }, media, mediaCount },
+      { product: { id: productId, ...input }, media, withMedia },
     );
     return product;
   }
   const { product } = await run<ProductResult>(
-    `mutation CreateProduct($product: ProductCreateInput!, $media: [CreateMediaInput!], $mediaCount: Int!) {
+    `mutation CreateProduct($product: ProductCreateInput!, $media: [CreateMediaInput!], $withMedia: Boolean!) {
       result: productCreate(product: $product, media: $media) {
         product { ${PRODUCT_RESULT} }
         userErrors { field message }
@@ -74,7 +75,7 @@ async function writeProduct({ productId, input, newImages }: ProductPlan, option
     {
       product: { ...input, ...(options.length && { productOptions: options }) },
       media,
-      mediaCount,
+      withMedia,
     },
   );
   return product;
@@ -361,15 +362,25 @@ async function replaceProduct(
   await writePublications(plan.productId!, plan);
 }
 
+async function findByHandle(handle: string): Promise<string | undefined> {
+  const { product } = await adminQuery<{ product: { id: string } | null }>(
+    `query ProductByHandle($identifier: ProductIdentifierInput!) {
+      product: productByIdentifier(identifier: $identifier) { id }
+    }`,
+    { identifier: { handle } },
+  );
+  return product?.id;
+}
+
 /** Räumt ein halb angelegtes Produkt wieder weg und meldet den Fehler, der dazu führte. */
 async function discardCopy({ productId, input }: ProductPlan, error: unknown): Promise<never> {
-  if (productId) {
-    try {
-      await deleteProduct(productId);
-    } catch {
-      const reason = error instanceof Error ? error.message : String(error);
-      throw new Error(`${reason}. ${t().import.copyLeft(String(input.handle))}`);
-    }
+  try {
+    // Ohne Antwort ist offen, ob Shopify die Kopie angelegt hat. Ihr Handle ist einmalig.
+    const id = productId ?? (await findByHandle(String(input.handle)));
+    if (id) await deleteProduct(id);
+  } catch {
+    const reason = error instanceof Error ? error.message : String(error);
+    throw new Error(`${reason}. ${t().import.copyLeft(String(input.handle))}`);
   }
   throw error;
 }
@@ -384,7 +395,7 @@ async function writeContent(plan: ProductPlan): Promise<string[]> {
     const product = await writeProduct(plan, options);
     plan.productId = product.id;
     // Die neuen Bilder hängt Shopify hinten an, in der übergebenen Reihenfolge.
-    const added = plan.newImages.length ? product.media.nodes.slice(-plan.newImages.length) : [];
+    const added = plan.newImages.length ? product.media!.nodes.slice(-plan.newImages.length) : [];
     plan.newImages.forEach(({ originalSource }, index) => {
       if (added[index]) mediaIds.set(originalSource, added[index].id);
     });

@@ -78,6 +78,8 @@ const KEEP_WHEN_EMPTY =
 const OPTION = /^Option(\d) (Name|Value)$/;
 const ADJUST = / Adjust(?=: |$)/;
 
+const IDENTIFYING = ["ID", "Handle", "Title", "Variant ID", "Variant SKU"];
+
 /** Liest eine Zeile der Datei über die Spaltennamen. */
 class Line {
   constructor(
@@ -95,7 +97,9 @@ class Line {
   }
 
   text(header: string): string {
-    return String(this.cell(header) ?? "").trim();
+    const text = String(this.cell(header) ?? "").trim();
+    // „[IGNORE]“ ist kein Name und keine Nummer, an der man ein Produkt erkennt.
+    return text === "[IGNORE]" && IDENTIFYING.includes(header) ? "" : text;
   }
 
   command(header: string, allowed: string[], fallback = "MERGE"): string {

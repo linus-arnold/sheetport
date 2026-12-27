@@ -99,20 +99,20 @@ class FakeShop {
     }
   }
 
-  private productResult(id: string, count: number) {
+  private productResult(id: string, withMedia: boolean) {
     return {
       result: {
         product: {
           id,
           variants: { nodes: this.variants(id).slice(0, 1) },
-          media: { nodes: this.product(id).media!.nodes.slice(-count) },
+          ...(withMedia && { media: this.product(id).media }),
         },
         userErrors: [],
       },
     };
   }
 
-  CreateProduct({ mediaCount, ...input }: Any) {
+  CreateProduct({ withMedia, ...input }: Any) {
     const id = this.id("Product");
     const target: Product = {
       ...structuredClone(product),
@@ -148,9 +148,12 @@ class FakeShop {
     this.variants(id).push(
       this.newVariant(id, options.length ? options : [{ name: "Title", value: "Default Title" }]),
     );
-    return this.productResult(id, mediaCount);
+    return this.productResult(id, withMedia);
   }
 
+  ProductByHandle = ({ identifier }: Any) => ({
+    product: this.data.products.find(({ handle }) => handle === identifier.handle) ?? null,
+  });
   ProductExists = ({ id }: Any) => ({ product: this.product(id) ?? null });
   ProductOptions = ({ id }: Any) => ({
     product: {
@@ -200,9 +203,9 @@ class FakeShop {
     if (new Set(keys).size < keys.length) throw new Error("Variante doppelt");
   }
 
-  UpdateProduct({ mediaCount, ...input }: Any) {
+  UpdateProduct({ withMedia, ...input }: Any) {
     this.applyProduct(this.product(input.product.id), input);
-    return this.productResult(input.product.id, mediaCount);
+    return this.productResult(input.product.id, withMedia);
   }
 
   FirstVariant = ({ id }: Any) => ({ productVariant: this.variant(id) });
@@ -712,6 +715,24 @@ test("misslingt das Ersetzen, bleibt das alte Produkt stehen", async () => {
   fake.UpdateVariants = () => ({ result: { userErrors: [{ message: "Nein" }] } }) as Any;
   await expect(writePlan(plan!)).rejects.toThrow("Nein");
   expect(fake.data.products.map(({ id }) => id)).toEqual([product.id]);
+});
+
+test("räumt die Kopie weg, auch wenn Shopifys Antwort beim Anlegen fehlt", async () => {
+  const { plan } = previewOf([replaceRow]).products[0]!;
+  const create = fake.CreateProduct.bind(fake);
+  fake.CreateProduct = (variables: Any) => {
+    create(variables);
+    throw new Error("Antwort fehlt");
+  };
+  await expect(writePlan(plan!)).rejects.toThrow("Antwort fehlt");
+  expect(fake.data.products.map(({ id }) => id)).toEqual([product.id]);
+});
+
+test("[IGNORE] bei der Artikelnummer erscheint nicht als Name der Variante", () => {
+  withoutOptions();
+  const row = { ID, "Variant SKU": "[IGNORE]", "Variant Price": 5 };
+  const [item] = previewOf([row]).products[0]!.items;
+  expect(item).toMatchObject({ name: "001", changes: [{ header: "Variant Price" }] });
 });
 
 test("reißt beim Löschen des alten Produkts die Verbindung ab, bleibt das neue", async () => {
