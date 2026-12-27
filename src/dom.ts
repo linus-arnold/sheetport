@@ -81,3 +81,26 @@ export function primaryButton(label: string): HTMLButtonElement {
   node.textContent = label;
   return node;
 }
+
+/**
+ * Leiste mit der Hauptaktion am unteren Rand. Darunter bleibt im Shopify-Admin
+ * Platz frei, denn dort schwebt Sidekick über der Seite.
+ */
+export function actionBar(...controls: HTMLElement[]): HTMLElement {
+  return element(
+    "div",
+    { class: "action-dock" },
+    element(
+      "div",
+      { class: "action-bar" },
+      element("div", { class: "action-controls" }, ...controls),
+    ),
+  );
+}
+
+/** Kurze Meldung, die von selbst verschwindet */
+export function toast(text: string): void {
+  const node = element("div", { class: "toast", role: "status" }, text);
+  document.body.append(node);
+  setTimeout(() => node.remove(), 4000);
+}

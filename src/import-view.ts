@@ -1,4 +1,4 @@
-import { banner, button, element, message, primaryButton, progressView } from "./dom";
+import { actionBar, banner, button, element, message, primaryButton, progressView } from "./dom";
 import type { Cell } from "./format";
 import { t } from "./i18n";
 import type { ExportData } from "./load";
@@ -14,6 +14,7 @@ import {
 import { type ImportTable, readTable } from "./read-file";
 import { type Collection, type Shop, loadCollections } from "./shop";
 import { loadFor } from "./table";
+import { writePlan } from "./write";
 
 const PRODUCTS_PER_PAGE = 50;
 const MAX_TEXT = 160;
@@ -107,14 +108,21 @@ function rowRange(rows: number[]): string {
   return t().import.rows(first === last ? String(first) : `${first}–${last}`);
 }
 
-function productNode(product: ProductPreview): HTMLElement {
+const outcomeBadge = ({ error }: Outcome) =>
+  element(
+    "span",
+    { class: `action action-${error ? "error" : "create"}` },
+    error ? t().import.failedShort : t().import.done,
+  );
+
+function productNode(product: ProductPreview, outcome?: Outcome): HTMLElement {
   const details = document.createElement("details");
   details.className = "product";
   details.append(
     element(
       "summary",
       {},
-      badge(product.action),
+      outcome ? outcomeBadge(outcome) : badge(product.action),
       element("span", { class: "product-title" }, product.title),
       element("span", { class: "product-info" }, counts(product) || rowRange(product.rows)),
     ),
@@ -142,12 +150,17 @@ function productNode(product: ProductPreview): HTMLElement {
     "div",
     { class: "product-card" },
     details,
-    ...messages("errors", product.errors),
-    ...messages("warnings", product.warnings),
+    ...messages("errors", [...product.errors, ...(outcome?.error ? [outcome.error] : [])]),
+    ...messages("warnings", [...product.warnings, ...(outcome?.notes ?? [])]),
   );
 }
 
-const WRITES: Action[] = ["delete", "replace", "create", "update"];
+/** Ergebnis eines geschriebenen Produkts */
+interface Outcome {
+  error: string | null;
+  /** Hinweise aus der Kontrolle nach dem Import */
+  notes: string[];
+}
 
 /** Ablagefeld auf der Startseite und die eigene Seite, die sich nach dem Ablegen öffnet. */
 export class ImportView {
@@ -160,6 +173,13 @@ export class ImportView {
   private busy: HTMLElement | null = null;
   private fileName = "";
   private filter: Filter = "all";
+  private showsAll = false;
+  /** Ergebnisse nach der ersten Zeile des Produkts; `null`, solange nichts importiert wurde */
+  private outcomes: Map<number, Outcome> | null = null;
+  /** Während des Imports gesperrt: Er liefe sonst unsichtbar weiter. */
+  private back = element("s-button");
+  private total = 0;
+  private stopped = false;
   /** Zählt Dateien, damit eine überholte Ladung nichts mehr anzeigt. */
   private run = 0;
 
@@ -170,6 +190,9 @@ export class ImportView {
     }
   }
 
+  /** Solange geschrieben wird, darf die Seite nicht neu aufgebaut werden. */
+  onBusy: (busy: boolean) => void = () => {};
+
   get isOpen(): boolean {
     return Boolean(this.busy || this.error || this.loaded);
   }
@@ -178,7 +201,7 @@ export class ImportView {
     this.start.setAttribute("heading", t().import.title);
     this.start.replaceChildren(this.dropZone());
 
-    const back = button(t().import.back, () => this.close(), { icon: "arrow-left" });
+    this.back = button(t().import.back, () => this.close(), { icon: "arrow-left" });
     const content = this.busy
       ? [this.busy]
       : this.error
@@ -187,7 +210,7 @@ export class ImportView {
           ? this.result(this.loaded)
           : [];
     this.page.replaceChildren(
-      element("div", { class: "page-head" }, back, element("h2", {}, this.fileName)),
+      element("div", { class: "page-head" }, this.back, element("h2", {}, this.fileName)),
       ...content,
     );
     this.onToggle();
@@ -220,6 +243,8 @@ export class ImportView {
     const run = ++this.run;
     this.loaded = null;
     this.error = null;
+    this.outcomes = null;
+    this.showsAll = false;
     this.filter = "all";
     this.fileName = file.name;
     const { productCount, variantCount } = this.shop;
@@ -255,15 +280,24 @@ export class ImportView {
     } catch (error) {
       return [banner("critical", t().import.failed, message(error))];
     }
-    const { products, unknown } = preview;
+    const { products, unknown, ignored } = preview;
+    if (this.outcomes) {
+      // Was Aufmerksamkeit braucht, steht nach dem Import oben.
+      const rank = ({ rows }: ProductPreview) => {
+        const outcome = this.outcomes!.get(rows[0]!);
+        if (!outcome) return 3;
+        return outcome.error ? 0 : outcome.notes.length ? 1 : 2;
+      };
+      products.sort((a, b) => rank(a) - rank(b));
+    }
     const list = element("div", { class: "products" });
-    const showProducts = () => list.replaceChildren(...this.productNodes(this.filtered(products), 0));
+    const showProducts = () =>
+      list.replaceChildren(...this.productNodes(this.filtered(products), 0));
     showProducts();
 
     return [
-      ...(unknown.length
-        ? [banner("warning", t().import.unknownColumns, unknown.join(", "))]
-        : []),
+      ...(unknown.length ? [banner("warning", t().import.unknownColumns, unknown.join(", "))] : []),
+      ...(ignored.length ? [banner("warning", t().import.ignoredColumns, ignored.join(", "))] : []),
       element(
         "s-section",
         { heading: t().import.fileSummary(table.rows.length, products.length) },
@@ -274,27 +308,99 @@ export class ImportView {
   }
 
   private importBar(products: ProductPreview[]): HTMLElement {
-    const pending = products.filter(({ action }) => WRITES.includes(action)).length;
-    const failed = products.filter(({ action }) => action === "error").length;
+    const pending = products.filter(({ plan }) => plan);
+    const skipped = products.filter(
+      ({ plan, action }) => !plan && action !== "unchanged" && action !== "skip",
+    ).length;
+    if (this.outcomes) {
+      const results = [...this.outcomes.values()];
+      const failed = results.filter(({ error }) => error).length;
+      const left = this.total - results.length;
+      return actionBar(
+        element("span", {}, t().import.result(results.length - failed, failed, left)),
+      );
+    }
     const start = primaryButton(t().import.start);
-    // Schreiben kommt erst, wenn es an einem Testshop geprüft ist.
-    start.disabled = true;
-    return element(
-      "div",
-      { class: "action-bar" },
+    start.disabled = !pending.length || !this.shop.canWrite;
+    const bar = actionBar(
       element(
-        "div",
-        { class: "action-controls" },
-        element(
-          "span",
-          {},
-          pending ? t().import.pending(pending) : t().import.nothingHere,
-          ...(failed ? [` · ${t().import.leftOut(failed)}`] : []),
-        ),
-        element("span", { class: "action-note" }, t().import.notYet),
-        start,
+        "span",
+        {},
+        pending.length ? t().import.pending(pending.length) : t().import.nothingHere,
+        ...(skipped ? [` · ${t().import.leftOut(skipped)}`] : []),
       ),
+      ...(this.shop.canWrite
+        ? []
+        : [element("span", { class: "action-note" }, t().import.noWriteAccess)]),
+      start,
     );
+    start.addEventListener("click", () => void this.import(pending, bar));
+    return bar;
+  }
+
+  /** Schreibt genau das, was die Vorschau zeigt, Produkt für Produkt. */
+  private async import(products: ProductPreview[], bar: HTMLElement): Promise<void> {
+    const outcomes = new Map<number, Outcome>();
+    this.total = products.length;
+    this.stopped = false;
+    const progress = progressView(products.length);
+    const stop = button(t().import.stop, () => {
+      this.stopped = true;
+      stop.disabled = true;
+    });
+    bar.querySelector(".action-controls")!.replaceChildren(progress.node, stop);
+    const warn = (event: BeforeUnloadEvent) => event.preventDefault();
+    window.addEventListener("beforeunload", warn);
+    this.back.disabled = true;
+    this.onBusy(true);
+    try {
+      for (const [index, { plan, rows }] of products.entries()) {
+        if (this.stopped) break;
+        progress.show(t().import.importing(index + 1, products.length), index);
+        try {
+          await writePlan(plan!);
+          outcomes.set(rows[0]!, { error: null, notes: [] });
+        } catch (error) {
+          outcomes.set(rows[0]!, { error: message(error), notes: [t().import.partlySaved] });
+        }
+      }
+      stop.remove();
+      progress.show(t().import.checking);
+      await this.verify(outcomes);
+    } finally {
+      window.removeEventListener("beforeunload", warn);
+      this.outcomes = outcomes;
+      this.filter = "all";
+      this.onBusy(false);
+      this.render();
+    }
+  }
+
+  /** Lädt den Shop neu: Was die Datei jetzt noch ändern würde, ist nicht angekommen. */
+  private async verify(outcomes: Map<number, Outcome>): Promise<void> {
+    const { table, collections } = this.loaded!;
+    try {
+      const data = await loadFor(neededParts(table, this.shop), this.shop, () => {});
+      const { products } = buildPreview(table, data, this.shop, collections, true);
+      for (const { rows, changes, items, errors } of products) {
+        const outcome = outcomes.get(rows[0]!);
+        if (!outcome || outcome.error) continue;
+        // Neue Bilder verarbeitet Shopify noch eine Weile weiter.
+        const open = [
+          ...changes,
+          ...items
+            .filter(({ kind }) => kind === "variant")
+            .flatMap((item) => (item.changes.length ? item.changes : [{ label: item.name }])),
+        ];
+        const labels = [...new Set(open.map(({ label }) => label))];
+        if (labels.length) outcome.notes.push(t().import.differs(labels.join(", ")));
+        outcome.notes.push(...errors);
+      }
+    } catch (error) {
+      for (const outcome of outcomes.values()) {
+        if (!outcome.error) outcome.notes.push(`${t().import.checkFailed}: ${message(error)}`);
+      }
+    }
   }
 
   private close(): void {
@@ -303,6 +409,7 @@ export class ImportView {
     this.loaded = null;
     this.error = null;
     this.busy = null;
+    this.outcomes = null;
     this.render();
   }
 
@@ -346,13 +453,26 @@ export class ImportView {
   }
 
   private productNodes(products: ProductPreview[], start: number): HTMLElement[] {
-    const end = start + PRODUCTS_PER_PAGE;
-    const nodes = products.slice(start, end).map(productNode);
+    const end = this.showsAll ? products.length : start + PRODUCTS_PER_PAGE;
+    const nodes = products
+      .slice(start, end)
+      .map((product) => productNode(product, this.outcomes?.get(product.rows[0]!)));
     const rest = products.length - end;
     if (rest <= 0) return nodes;
-    const more = button(t().import.more(Math.min(rest, PRODUCTS_PER_PAGE)), () =>
-      more.replaceWith(...this.productNodes(products, end)),
+    const next = () => buttons.replaceWith(...this.productNodes(products, end));
+    const buttons = element(
+      "div",
+      { class: "more" },
+      button(t().import.more(Math.min(rest, PRODUCTS_PER_PAGE)), next),
+      ...(rest > PRODUCTS_PER_PAGE
+        ? [
+            button(t().import.showAll(products.length), () => {
+              this.showsAll = true;
+              next();
+            }),
+          ]
+        : []),
     );
-    return [...nodes, more];
+    return [...nodes, buttons];
   }
 }

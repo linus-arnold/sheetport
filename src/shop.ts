@@ -23,6 +23,7 @@ export interface Location extends Named {
 }
 
 export interface Collection {
+  id: string;
   handle: string;
   title: string;
   isSmart: boolean;
@@ -40,6 +41,8 @@ export interface Shop {
   variantMetafields: MetafieldDefinition[];
   productCount: number;
   variantCount: number;
+  /** Ob der Shop der App das Schreiben erlaubt hat */
+  canWrite: boolean;
   /** Bereiche, die nicht geladen werden konnten, mit Begründung. */
   problems: string[];
 }
@@ -75,15 +78,17 @@ async function loadCatalogs(): Promise<Catalog[]> {
     priceList: { id: string } | null;
     publication: { id: string } | null;
   }>("catalogs", "", "{ __typename id title priceList { id } publication { id } }");
-  return catalogs
-    // App-Kataloge sind die Vertriebskanäle, die haben eigene Spalten.
-    .filter((catalog) => catalog.__typename !== "AppCatalog")
-    .map((catalog) => ({
-      id: catalog.id,
-      name: catalog.title,
-      priceListId: catalog.priceList?.id ?? null,
-      publicationId: catalog.publication?.id ?? null,
-    }));
+  return (
+    catalogs
+      // App-Kataloge sind die Vertriebskanäle, die haben eigene Spalten.
+      .filter((catalog) => catalog.__typename !== "AppCatalog")
+      .map((catalog) => ({
+        id: catalog.id,
+        name: catalog.title,
+        priceListId: catalog.priceList?.id ?? null,
+        publicationId: catalog.publication?.id ?? null,
+      }))
+  );
 }
 
 async function loadDefinitions(ownerType: string): Promise<MetafieldDefinition[]> {
@@ -98,32 +103,48 @@ async function loadDefinitions(ownerType: string): Promise<MetafieldDefinition[]
 
 export async function loadCollections(): Promise<Collection[]> {
   const collections = await loadList<{
+    id: string;
     handle: string;
     title: string;
     ruleSet: { appliedDisjunctively: boolean } | null;
-  }>("collections", "", "{ handle title ruleSet { appliedDisjunctively } }");
-  return collections.map(({ handle, title, ruleSet }) => ({
+  }>("collections", "", "{ id handle title ruleSet { appliedDisjunctively } }");
+  return collections.map(({ id, handle, title, ruleSet }) => ({
+    id,
     handle,
     title,
     isSmart: ruleSet !== null,
   }));
 }
 
+const WRITE_SCOPES = ["write_products", "write_inventory", "write_publications"];
+
+async function hasWriteAccess(): Promise<boolean> {
+  try {
+    const { currentAppInstallation } = await adminQuery<{
+      currentAppInstallation: { accessScopes: { handle: string }[] } | null;
+    }>("{ currentAppInstallation { accessScopes { handle } } }");
+    const granted = currentAppInstallation?.accessScopes.map(({ handle }) => handle) ?? [];
+    return WRITE_SCOPES.every((scope) => granted.includes(scope));
+  } catch {
+    // Ohne Auskunft gilt: nur lesen.
+    return false;
+  }
+}
+
 export async function loadShop(): Promise<Shop> {
   const problems: string[] = [];
-  const optional = async <T>(
-    area: keyof Messages["areas"],
-    load: Promise<T[]>,
-  ): Promise<T[]> => {
+  const optional = async <T>(area: keyof Messages["areas"], load: Promise<T[]>): Promise<T[]> => {
     try {
       return await load;
     } catch (error) {
-      problems.push(`${t().areas[area]}: ${error instanceof Error ? error.message : String(error)}`);
+      problems.push(
+        `${t().areas[area]}: ${error instanceof Error ? error.message : String(error)}`,
+      );
       return [];
     }
   };
 
-  const [info, channels, catalogs, locations, productMetafields, variantMetafields] =
+  const [info, canWrite, channels, catalogs, locations, productMetafields, variantMetafields] =
     await Promise.all([
       adminQuery<{
         shop: { name: string; ianaTimezone: string; primaryDomain: { url: string } };
@@ -134,9 +155,13 @@ export async function loadShop(): Promise<Shop> {
         productsCount(limit: null) { count }
         productVariantsCount(limit: null) { count }
       }`),
+      hasWriteAccess(),
       optional("channels", loadList<Named>("publications", "", "{ id name }")),
       optional("catalogs", loadCatalogs()),
-      optional("locations", loadList<Location>("locations", "", "{ id name isFulfillmentService }")),
+      optional(
+        "locations",
+        loadList<Location>("locations", "", "{ id name isFulfillmentService }"),
+      ),
       optional("metafields", loadDefinitions("PRODUCT")),
       optional("variantMetafields", loadDefinitions("PRODUCTVARIANT")),
     ]);
@@ -147,6 +172,7 @@ export async function loadShop(): Promise<Shop> {
     timeZone: info.shop.ianaTimezone,
     productCount: info.productsCount?.count ?? 0,
     variantCount: info.productVariantsCount?.count ?? 0,
+    canWrite,
     channels,
     catalogs,
     locations,

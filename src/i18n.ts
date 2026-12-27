@@ -43,13 +43,33 @@ const en = {
     choose: "or choose a file",
     back: "Back",
     start: "Import",
-    notYet: "Importing is not available yet",
+    noWriteAccess: "Sheetport may only read this shop so far",
+    importing: (done: number, total: number) => `Importing product ${done} of ${total} …`,
+    checking: "Checking the result in Shopify …",
+    stop: "Stop",
+    done: "Imported",
+    failedShort: "Failed",
+    result: (done: number, failed: number, skipped: number) =>
+      [
+        `${done.toLocaleString("en")} imported`,
+        failed && `${failed.toLocaleString("en")} failed`,
+        skipped && `${skipped.toLocaleString("en")} not processed`,
+      ]
+        .filter(Boolean)
+        .join(" · "),
+    differs: (labels: string) => `Shopify stored something different: ${labels}`,
+    partlySaved: "Some of the changes to this product may already be saved",
+    checkFailed: "The result could not be checked",
+    showAll: (count: number) => `Show all ${count}`,
+    imageFailed: "Shopify could not load an image",
+    imageSlow: "Shopify is still processing an image, the variant has no image yet",
+    unexpectedVariant: "Shopify created an unexpected variant",
     pending: (products: number) =>
       products === 1
         ? "1 product will be changed"
         : `${products.toLocaleString("en")} products will be changed`,
     leftOut: (products: number) =>
-      products === 1 ? "1 with errors is left out" : `${products.toLocaleString("en")} with errors are left out`,
+      products === 1 ? "1 is skipped" : `${products.toLocaleString("en")} are skipped`,
     reading: "Reading file …",
     loadingShop: "Loading current data from Shopify …",
     failed: "The file could not be checked",
@@ -97,7 +117,8 @@ const en = {
       `The title “${title}” exists ${count} times in the shop. Please add the ID or handle.`,
     skuNotUnique: (sku: string) => `The SKU “${sku}” exists more than once`,
     noIdentity: "ID, handle and title are missing",
-    rowsApart: (row: number) => `Row ${row} belongs to this product but is separated from its other rows`,
+    rowsApart: (row: number) =>
+      `Row ${row} belongs to this product but is separated from its other rows`,
     alreadyExists: "Already exists, NEW only creates new products",
     productNotFound: (command: string) => `Not in the shop, ${command} needs an existing product`,
     titleMissing: "A new product needs a title",
@@ -110,7 +131,22 @@ const en = {
       `The handle “${handle}” is already used by “${title}”`,
     smartCollection: (title: string) =>
       `“${title}” is a smart collection, products cannot be added by hand`,
-    newCollection: (name: string) => `The collection “${name}” does not exist and would be created`,
+    collectionNotFound: (name: string) => `The collection “${name}” does not exist and is skipped`,
+    noDeleteYet: "Deleting and replacing is not possible yet, this product is skipped",
+    ignoredColumns: "Cannot be imported yet, changes in these columns are ignored",
+    metafieldType: (label: string) => `The type of the metafield “${label}” is missing`,
+    notAList: (label: string) => `“${label}” needs a list such as ["a", "b"]`,
+    referenceNotFound: (name: string) => `“${name}” was not found in the shop`,
+    notWhole: (label: string, value: string) => `“${value}” in “${label}” is not a whole number`,
+    weightWithoutUnit: "A weight needs a unit (Variant Weight Unit)",
+    incompleteDimensions: "Package dimensions need length, width, height and unit (cm or in)",
+    incompleteUnitPrice: "A unit price needs total and base measure, each with value and unit",
+    stockConflict: (location: string) => `The file contains two different stocks for “${location}”`,
+    unknownTracker: (name: string) =>
+      `Inventory tracker “${name}” is not supported, only “shopify”`,
+    noImageLink: (source: string) => `“${source}” is not a link to an image`,
+    noOptionsYet: "The product has no options yet, so no further variants can be added",
+    optionIncomplete: (row: number) => `Row ${row}: option name or value is missing`,
     imageNotUnique: (name: string) => `Several images are called “${name}”`,
     imageNotFound: (name: string) => `The image “${name}” does not exist and cannot be deleted`,
     foreignVariant: (id: string) => `Variant ${id} belongs to another product`,
@@ -118,7 +154,8 @@ const en = {
     variantTwice: (name: string) => `The variant “${name}” appears more than once in the file`,
     variantUnclear: (row: number) =>
       `Row ${row}: it is unclear which variant is meant. Please add variant ID, SKU or options.`,
-    optionMissing: (option: string, row: number) => `Row ${row}: no value for the option “${option}”`,
+    optionMissing: (option: string, row: number) =>
+      `Row ${row}: no value for the option “${option}”`,
   },
   areas: {
     channels: "Sales channels",
@@ -193,15 +230,33 @@ const de: Messages = {
     choose: "oder Datei auswählen",
     back: "Zurück",
     start: "Importieren",
-    notYet: "Der Import ist noch nicht verfügbar",
+    noWriteAccess: "Sheetport darf diesen Shop bisher nur lesen",
+    importing: (done, total) => `Produkt ${done} von ${total} wird importiert …`,
+    checking: "Ergebnis wird in Shopify geprüft …",
+    stop: "Anhalten",
+    done: "Importiert",
+    failedShort: "Fehlgeschlagen",
+    result: (done, failed, skipped) =>
+      [
+        `${done.toLocaleString("de")} importiert`,
+        failed && `${failed.toLocaleString("de")} fehlgeschlagen`,
+        skipped && `${skipped.toLocaleString("de")} nicht bearbeitet`,
+      ]
+        .filter(Boolean)
+        .join(" · "),
+    differs: (labels) => `Shopify hat etwas anderes gespeichert: ${labels}`,
+    partlySaved: "Ein Teil der Änderungen an diesem Produkt kann schon gespeichert sein",
+    checkFailed: "Das Ergebnis konnte nicht geprüft werden",
+    showAll: (count) => `Alle ${count} anzeigen`,
+    imageFailed: "Shopify konnte ein Bild nicht laden",
+    imageSlow: "Shopify verarbeitet ein Bild noch, die Variante hat noch kein Bild",
+    unexpectedVariant: "Shopify hat eine unerwartete Variante angelegt",
     pending: (products) =>
       products === 1
         ? "1 Produkt wird geändert"
         : `${products.toLocaleString("de")} Produkte werden geändert`,
     leftOut: (products) =>
-      products === 1
-        ? "1 mit Fehler wird ausgelassen"
-        : `${products.toLocaleString("de")} mit Fehlern werden ausgelassen`,
+      products === 1 ? "1 wird ausgelassen" : `${products.toLocaleString("de")} werden ausgelassen`,
     reading: "Datei wird gelesen …",
     loadingShop: "Aktueller Stand wird aus Shopify geladen …",
     failed: "Die Datei konnte nicht geprüft werden",
@@ -262,10 +317,25 @@ const de: Messages = {
     handleTaken: (handle, title) => `Der Handle „${handle}“ gehört schon zu „${title}“`,
     smartCollection: (title) =>
       `„${title}“ ist eine automatische Kollektion, dort lassen sich keine Produkte von Hand hinzufügen`,
-    newCollection: (name) => `Die Kollektion „${name}“ gibt es nicht, sie würde neu angelegt`,
+    collectionNotFound: (name) => `Die Kollektion „${name}“ gibt es nicht, sie wird ausgelassen`,
+    noDeleteYet: "Löschen und Ersetzen geht noch nicht, dieses Produkt wird ausgelassen",
+    ignoredColumns: "Noch nicht importierbar, Änderungen in diesen Spalten werden ignoriert",
+    metafieldType: (label) => `Beim Metafeld „${label}“ fehlt der Typ`,
+    notAList: (label) => `„${label}“ braucht eine Liste wie ["a", "b"]`,
+    referenceNotFound: (name) => `„${name}“ wurde im Shop nicht gefunden`,
+    notWhole: (label, value) => `„${value}“ bei „${label}“ ist keine ganze Zahl`,
+    weightWithoutUnit: "Zum Gewicht fehlt die Einheit (Variant Weight Unit)",
+    incompleteDimensions: "Paketmaße brauchen Länge, Breite, Höhe und Einheit (cm oder in)",
+    incompleteUnitPrice:
+      "Ein Grundpreis braucht Inhalt und Bezugsmenge, jeweils mit Wert und Einheit",
+    stockConflict: (location) => `In der Datei stehen zwei verschiedene Bestände für „${location}“`,
+    unknownTracker: (name) => `Bestandsverfolgung „${name}“ geht nicht, nur „shopify“`,
+    noImageLink: (source) => `„${source}“ ist kein Link zu einem Bild`,
+    noOptionsYet:
+      "Das Produkt hat noch keine Optionen, darum lassen sich keine weiteren Varianten anlegen",
+    optionIncomplete: (row) => `Zeile ${row}: Name oder Wert einer Option fehlt`,
     imageNotUnique: (name) => `Mehrere Bilder heißen „${name}“`,
-    imageNotFound: (name) =>
-      `Das Bild „${name}“ gibt es nicht, es kann also nicht gelöscht werden`,
+    imageNotFound: (name) => `Das Bild „${name}“ gibt es nicht, es kann also nicht gelöscht werden`,
     foreignVariant: (id) => `Die Variante ${id} gehört zu einem anderen Produkt`,
     variantNotFound: (name) => `Die Variante „${name}“ gibt es nicht`,
     variantTwice: (name) => `Die Variante „${name}“ kommt in der Datei mehrmals vor`,

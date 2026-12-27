@@ -1,11 +1,12 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 let adminQuery: typeof import("./admin").adminQuery;
+let adminMutation: typeof import("./admin").adminMutation;
 
 // Das Modul merkt sich, bis wann es warten muss. Jeder Test beginnt ohne Vorgeschichte.
 beforeEach(async () => {
   vi.resetModules();
-  ({ adminQuery } = await import("./admin"));
+  ({ adminQuery, adminMutation } = await import("./admin"));
 });
 
 const respond = (body: unknown, status = 200) => {
@@ -126,4 +127,10 @@ test("wiederholt eine Abfrage nach einem einzelnen HTTP-Aussetzer", async () => 
   const result = expect(adminQuery("{ ok }")).resolves.toEqual({ ok: true });
   await vi.advanceTimersByTimeAsync(5000);
   await result;
+});
+
+test("wiederholt einen Schreibbefehl nach einem Serverfehler nicht", async () => {
+  const mock = respond({}, 502);
+  await expect(adminMutation("mutation { x }", {})).rejects.toThrow("HTTP 502");
+  expect(mock).toHaveBeenCalledTimes(1);
 });

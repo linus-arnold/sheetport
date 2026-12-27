@@ -2,23 +2,22 @@ import { type Column, type Row, columnFor } from "./columns";
 import { type Cell, numericId } from "./format";
 import { t } from "./i18n";
 import type { ExportData, Media, Part, Product, Variant } from "./load";
+import { type ImageRef, type ProductPlan, isWritable, planProduct } from "./plan";
 import type { ImportRow, ImportTable } from "./read-file";
 import type { Collection, Shop } from "./shop";
 import { METAFIELD_HEADER, compareCells, isEmpty, isNumeric } from "./values";
 
-export type Action =
-  | "error"
-  | "delete"
-  | "replace"
-  | "create"
-  | "update"
-  | "unchanged"
-  | "skip";
+export type Action = "error" | "delete" | "replace" | "create" | "update" | "unchanged" | "skip";
 
 export interface Change {
+  header: string;
   label: string;
   before: Cell;
   after: Cell;
+  /** Zu schreibender Wert, wenn die Anzeige davon abweicht (Shopify-IDs statt Namen) */
+  value?: string;
+  /** Einzelne Einträge, wenn die Anzeige eine Aufzählung ist */
+  list?: string[];
 }
 
 export interface ItemPreview {
@@ -26,6 +25,15 @@ export interface ItemPreview {
   name: string;
   action: "create" | "update" | "delete";
   changes: Change[];
+  variant?: Variant;
+  /** Optionen der Variante, wie sie nach dem Import sein sollen */
+  options?: { name: string; value: string }[];
+  /** Neues Bild der Variante */
+  image?: ImageRef;
+  media?: Media;
+  /** Link eines neuen Bilds */
+  source?: string;
+  mediaType?: string;
 }
 
 export interface ProductPreview {
@@ -36,12 +44,16 @@ export interface ProductPreview {
   items: ItemPreview[];
   errors: string[];
   warnings: string[];
+  /** `null`, wenn der Import dieses Produkt auslässt */
+  plan: ProductPlan | null;
 }
 
 export interface Preview {
   products: ProductPreview[];
   /** Spalten, die Sheetport nicht kennt */
   unknown: string[];
+  /** Spalten mit Änderungen, die Sheetport noch nicht schreiben kann */
+  ignored: string[];
 }
 
 const IDENTITY = ["ID", "Handle", "Title"];
@@ -61,7 +73,7 @@ const READ_ONLY =
 
 /** Leere Zellen ändern hier nichts, weil Shopify die Felder nicht leeren kann. */
 const KEEP_WHEN_EMPTY =
-  /^(Title|Handle|Status|Gift Card|Option\d (Name|Value)|Image Position|Variant (Position|Price|Inventory Policy|Fulfillment Service|Inventory Qty|Weight Unit|Packed Dimension Unit)|.+ Adjust(: .+)?|(Variant )?Published( At)?: .+|Included \/ .+)$/;
+  /^(Title|Handle|Status|Gift Card|Option\d (Name|Value)|Image Position|Inventory Available: .+|Variant (Position|Price|Inventory Policy|Fulfillment Service|Inventory Qty|Weight Unit|Packed Dimension Unit)|.+ Adjust(: .+)?|(Variant )?Published( At)?: .+|Included \/ .+)$/;
 
 const OPTION = /^Option(\d) (Name|Value)$/;
 const ADJUST = / Adjust(?=: |$)/;
@@ -128,6 +140,10 @@ function sortColumns(headers: string[], shop: Shop): Sorted {
     (column.parts.includes("variants") ? sorted.variant : sorted.product).push(column);
   }
   if (headers.includes("Variant SKU")) sorted.parts.add("variants");
+  // Zum Schreiben gebraucht: welche Bilder und Kollektionen es schon gibt
+  if (headers.includes("Variant Image")) sorted.parts.add("media");
+  if (headers.some((header) => /collection_reference\]$/.test(header)))
+    sorted.parts.add("collections");
   return sorted;
 }
 
@@ -280,6 +296,7 @@ function groupLines(lines: Line[], lookup: Lookup): Group[] {
 class ProductComparison {
   private readonly changes: Change[] = [];
   private readonly items: ItemPreview[] = [];
+  private readonly collectionIds: string[] = [];
   private readonly errors: string[];
   private readonly warnings: string[];
   private readonly product: Product | undefined;
@@ -293,6 +310,9 @@ class ProductComparison {
     private readonly shop: Shop,
     private readonly collections: Collection[],
     private readonly decimalComma: boolean,
+    private readonly ignored: Set<string>,
+    /** Kontrolle nach dem Import: Angelegtes gibt es dann schon, Korrekturen sind verrechnet. */
+    private readonly verify: boolean,
   ) {
     this.product = group.product;
     this.lines = group.lines;
@@ -308,6 +328,15 @@ class ProductComparison {
     } catch (error) {
       this.errors.push(error instanceof Error ? error.message : String(error));
     }
+    let plan: ProductPlan | null = null;
+    if (!this.errors.length && (action === "create" || action === "update")) {
+      try {
+        plan = this.plan();
+      } catch (error) {
+        this.errors.push(error instanceof Error ? error.message : String(error));
+      }
+    }
+    if (action === "delete" || action === "replace") this.warnings.push(t().import.noDeleteYet);
     const failed = this.errors.length > 0 && action !== "skip";
     return {
       title:
@@ -321,7 +350,16 @@ class ProductComparison {
       items: this.items,
       errors: failed ? [...new Set(this.errors)] : [],
       warnings: action === "skip" ? [] : [...new Set(this.warnings)],
+      plan: failed ? null : plan,
     };
+  }
+
+  private plan(): ProductPlan | null {
+    if (this.items.some((item) => item.action === "delete")) {
+      this.warnings.push(t().import.noDeleteYet);
+      return null;
+    }
+    return planProduct(this.product, this.changes, this.items, this.shop, this.collectionIds);
   }
 
   private compare(): Action {
@@ -336,7 +374,7 @@ class ProductComparison {
     if (command === "IGNORE") return "skip";
     if (this.errors.length) return "error";
     const exists = this.product !== undefined;
-    if (command === "NEW" && exists) throw new Error(t().import.alreadyExists);
+    if (command === "NEW" && exists && !this.verify) throw new Error(t().import.alreadyExists);
     if (!exists && (command === "UPDATE" || command === "DELETE")) {
       throw new Error(t().import.productNotFound(command));
     }
@@ -390,7 +428,49 @@ class ProductComparison {
       this.errors.push(t().import.invalidValue(label, String(after), line.row.number));
       return null;
     }
-    return comparison === "same" ? null : { label, before, after: show(after) };
+    if (comparison === "same") return null;
+    const isMetafield = METAFIELD_HEADER.test(header);
+    const value = isMetafield && !isEmpty(after) ? this.referenceIds(header, String(after)) : null;
+    const change = { header, label, before, after: show(after), ...(value && { value }) };
+    return this.writable(change) ? change : null;
+  }
+
+  /** Was Sheetport noch nicht schreiben kann, wird gesammelt gemeldet statt als Änderung gezeigt. */
+  private writable({ header, label, after }: Change): boolean {
+    if (isWritable(header, this.shop)) return true;
+    const isDefault = header === "Variant Fulfillment Service" && after === "manual";
+    const byId = header.startsWith("Category") && this.first.has("Category: ID");
+    if (!isDefault && !byId) this.ignored.add(label);
+    return false;
+  }
+
+  /** Macht aus Handles und Dateinamen wieder Shopify-IDs; `null`, wenn es kein Verweis ist. */
+  private referenceIds(header: string, value: string): string | null {
+    const [, ofVariant, name = "", headerType = ""] = METAFIELD_HEADER.exec(header) ?? [];
+    const definitions = ofVariant ? this.shop.variantMetafields : this.shop.productMetafields;
+    const type =
+      definitions.find((entry) => `${entry.namespace}.${entry.key}` === name.replaceAll("\\.", "."))
+        ?.type ?? headerType;
+    if (!type.endsWith("_reference")) return null;
+    const byName = (entry: string) => {
+      const matches = [...this.lookup.data.references].filter(([, known]) => known === entry);
+      // Bei gleichnamigen Dateien wäre die Auswahl geraten.
+      return matches.length === 1 ? matches[0]![0] : undefined;
+    };
+    const find = (entry: string): string => {
+      if (entry.startsWith("gid://")) return entry;
+      const id = type.endsWith("product_reference")
+        ? this.lookup.byHandle.get(entry)?.id
+        : type.endsWith("collection_reference")
+          ? this.collections.find(({ handle }) => handle === entry)?.id
+          : byName(entry);
+      if (id) return id;
+      this.errors.push(t().import.referenceNotFound(entry));
+      return entry;
+    };
+    return type.startsWith("list.")
+      ? JSON.stringify(splitList(value).map(find))
+      : find(value.trim());
   }
 
   /** Verweise dürfen als Shopify-ID in der Datei stehen; der Vergleich nutzt die Namen. */
@@ -458,7 +538,8 @@ class ProductComparison {
         .map((tag) => tag.toLowerCase())
         .sort()
         .join("\n");
-    if (key(before) !== key(after)) this.addChange("Tags", before.join(", "), after.join(", "));
+    if (key(before) !== key(after))
+      this.addChange("Tags", before.join(", "), after.join(", "), after);
   }
 
   private compareCollections(): void {
@@ -477,17 +558,27 @@ class ProductComparison {
         this.warnings.push(t().import.smartCollection(collection.title));
         continue;
       }
-      if (!collection) this.warnings.push(t().import.newCollection(name));
+      if (!collection) {
+        this.warnings.push(t().import.collectionNotFound(name));
+        continue;
+      }
       added.push(handle);
+      this.collectionIds.push(collection.id);
     }
     if (added.length) {
       this.addChange("Custom Collections", current.join(", "), [...current, ...added].join(", "));
     }
   }
 
-  private addChange(header: string, before: string, after: string): void {
+  private addChange(header: string, before: string, after: string, list?: string[]): void {
     const { label } = columnFor(header, this.shop)!;
-    this.changes.push({ label, before: before || null, after: after || null });
+    this.changes.push({
+      header,
+      label,
+      before: before || null,
+      after: after || null,
+      ...(list && { list }),
+    });
   }
 
   private compareImages(replace: boolean): void {
@@ -519,10 +610,19 @@ class ProductComparison {
         const changes = this.imageChanges(line, match, existing, offset);
         if (match) {
           listed.add(match);
-          if (changes.length) this.items.push({ kind: "image", name, action: "update", changes });
+          if (changes.length) {
+            this.items.push({ kind: "image", name, action: "update", changes, media: match });
+          }
         } else if (!added.has(name)) {
           added.add(name);
-          this.items.push({ kind: "image", name, action: "create", changes });
+          this.items.push({
+            kind: "image",
+            name,
+            action: "create",
+            changes,
+            source,
+            mediaType: line.text("Image Type"),
+          });
         }
       });
     }
@@ -668,7 +768,20 @@ class ProductComparison {
       }
       const changes = this.variantChanges(line, variant);
       if (variant) {
-        if (changes.length) this.items.push({ kind: "variant", name, action: "update", changes });
+        if (changes.length) {
+          this.items.push({
+            kind: "variant",
+            name,
+            action: "update",
+            changes,
+            variant,
+            options: variant.selectedOptions.map((option, index) => ({
+              name: option.name,
+              value: this.newOptionValue(line, variant, index) || option.value,
+            })),
+            ...this.variantImage(line, variant),
+          });
+        }
         continue;
       }
       const key = this.options(line)
@@ -676,7 +789,14 @@ class ProductComparison {
         .join("\n");
       if (added.has(key)) this.errors.push(t().import.variantTwice(name));
       added.add(key);
-      this.items.push({ kind: "variant", name, action: "create", changes });
+      this.items.push({
+        kind: "variant",
+        name,
+        action: "create",
+        changes,
+        options: this.newOptions(line, variants[0]),
+        ...this.variantImage(line, undefined),
+      });
     }
     // Ohne Varianten in der Datei bleibt beim Ersetzen des Produkts keine übrig.
     if (!replaceAll || (!count && !replace)) return;
@@ -684,6 +804,50 @@ class ProductComparison {
       const name = this.variantName(undefined, variant);
       this.items.push({ kind: "variant", name, action: "delete", changes: [] });
     }
+  }
+
+  /** Wert, den die Datei für die Option an dieser Stelle der Variante vorsieht */
+  private newOptionValue(line: Line, variant: Variant, index: number): string {
+    const option = variant.selectedOptions[index];
+    const position = [0, 1, 2].findIndex(
+      (fileIndex) => this.optionOf(line, variant, fileIndex) === option,
+    );
+    const value = this.options(line)[position]?.value ?? "";
+    return value === "[IGNORE]" ? "" : value;
+  }
+
+  /** Optionen einer neuen Variante mit den Namen, die das Produkt schon hat */
+  private newOptions(line: Line, sample: Variant | undefined) {
+    const options = this.options(line);
+    const isDefault = sample?.selectedOptions[0]?.value === "Default Title";
+    if (sample && !isDefault) {
+      return sample.selectedOptions.map((option, index) => ({
+        name: option.name,
+        value: this.newOptionValue(line, sample, index),
+      }));
+    }
+    const filled = options.filter(({ value }) => value && value !== "Default Title");
+    if (isDefault) throw new Error(t().import.noOptionsYet);
+    const expected = this.options(this.first).filter(({ value }) => value).length;
+    if (
+      filled.some(({ name }) => !name) ||
+      (this.first.text("Option1 Value") && filled.length < expected)
+    ) {
+      throw new Error(t().import.optionIncomplete(line.row.number));
+    }
+    return filled;
+  }
+
+  private variantImage(line: Line, variant: Variant | undefined): { image?: ImageRef } {
+    if (!this.variantImageChange(line, variant)) return {};
+    const url = line.text("Variant Image");
+    const [existing] = findMedia(url, this.product?.media?.nodes ?? []);
+    if (existing) return { image: { id: existing.id } };
+    // Dasselbe Bild kann in der Datei auch als Produktbild stehen, mit anderem Zusatz im Link.
+    const listed = this.items.find(
+      ({ source }) => source !== undefined && fileName(source) === fileName(url),
+    );
+    return { image: { source: listed?.source ?? url } };
   }
 
   private variantName(line: Line | undefined, variant: Variant | undefined): string {
@@ -697,6 +861,8 @@ class ProductComparison {
   private variantChanges(line: Line, variant: Variant | undefined): Change[] {
     const changes: Change[] = [];
     for (const column of this.columns.variant) {
+      // Eine neue Variante übernimmt die Optionsnamen, geändert wird daran nichts.
+      if (!variant && OPTION.exec(column.header)?.[2] === "Name") continue;
       const change = ADJUST.test(column.header)
         ? this.adjustment(line, column, variant)
         : this.compareField(line, column, this.currentOfVariant(line, column, variant));
@@ -722,15 +888,14 @@ class ProductComparison {
     const change = this.compareField(line, column, null);
     if (!change) return null;
     const delta = Number(change.after);
-    if (!delta) return null;
+    if (!delta || this.verify) return null;
     const header =
       column.header === "Variant Inventory Adjust"
         ? "Variant Inventory Qty"
         : column.header.replace(ADJUST, "");
-    const before = Number(
-      (variant && this.current(columnFor(header, this.shop)!, variant)) ?? 0,
-    );
-    return { label: column.label, before, after: before + delta };
+    // Leer heißt: An diesem Standort wird die Variante noch nicht geführt.
+    const before = variant ? this.current(columnFor(header, this.shop)!, variant) : null;
+    return { ...change, before, after: Number(before ?? 0) + delta };
   }
 
   private barcodeChange(line: Line, variant: Variant | undefined): Change | null {
@@ -760,7 +925,9 @@ class ProductComparison {
     }
     const next = [...after.values()].join("; ");
     const isSame = next.split("; ").sort().join() === before.split("; ").sort().join();
-    return isSame ? null : { label: column.label, before: before || null, after: next || null };
+    return isSame
+      ? null
+      : { header: column.header, label: column.label, before: before || null, after: next || null };
   }
 
   private variantImageChange(line: Line, variant: Variant | undefined): Change | null {
@@ -769,6 +936,7 @@ class ProductComparison {
     const media = variant?.media?.nodes[0];
     if (media && findMedia(url, [media]).length) return null;
     return {
+      header: "Variant Image",
       label: columnFor("Variant Image", this.shop)!.label,
       before: media ? fileName(mediaUrl(media)) : null,
       after: fileName(url),
@@ -784,6 +952,7 @@ export function buildPreview(
   data: ExportData,
   shop: Shop,
   collections: Collection[],
+  verify = false,
 ): Preview {
   const { headers } = table;
   if (![...IDENTITY, "Variant ID", "Variant SKU"].some((header) => headers.includes(header))) {
@@ -792,6 +961,7 @@ export function buildPreview(
   const { unknown, ...columns } = sortColumns(headers, shop);
   const index = new Map(headers.map((header, position) => [header, position]));
   const lookup = new Lookup(data);
+  const ignored = new Set<string>();
   const groups = groupLines(
     table.rows.map((row) => new Line(row, index)),
     lookup,
@@ -804,8 +974,10 @@ export function buildPreview(
       shop,
       collections,
       table.decimalComma ?? false,
+      ignored,
+      verify,
     ).run(),
   );
   products.sort((a, b) => ORDER.indexOf(a.action) - ORDER.indexOf(b.action));
-  return { products, unknown };
+  return { products, unknown, ignored: [...ignored] };
 }

@@ -38,6 +38,7 @@ export interface PublicationEntry {
 }
 
 export interface Media {
+  id: string;
   mediaContentType: string;
   alt: string | null;
   image?: { url: string; width: number | null; height: number | null } | null;
@@ -162,7 +163,7 @@ interface Nested {
 
 const METAFIELD = "namespace key type value";
 const PUBLICATION = "isPublished publishDate publication { id }";
-const MEDIA = `mediaContentType alt
+const MEDIA = `id mediaContentType alt
   ... on MediaImage { image { url width height } }
   ... on Video { originalSource { url width height } }
   ... on Model3d { originalSource { url } }
@@ -176,7 +177,13 @@ const PRODUCT_LISTS: Partial<Record<Part, Nested>> = {
     selection: "handle ruleSet { appliedDisjunctively }",
     first: 25,
   },
-  media: { owner: "Product", field: "media", args: ", sortKey: POSITION", selection: MEDIA, first: 25 },
+  media: {
+    owner: "Product",
+    field: "media",
+    args: ", sortKey: POSITION",
+    selection: MEDIA,
+    first: 25,
+  },
   channelDates: {
     owner: "Product",
     field: "resourcePublicationsV2",
@@ -280,11 +287,7 @@ async function completeLists(owner: { id: string }, lists: Nested[]): Promise<vo
 }
 
 /** Blättert durch eine Liste und halbiert die Seite, wenn sie Shopify zu teuer ist. */
-async function* pages<T>(
-  field: string,
-  selection: string,
-  size: number,
-): AsyncGenerator<T[]> {
+async function* pages<T>(field: string, selection: string, size: number): AsyncGenerator<T[]> {
   let after: string | null = null;
   let first = size;
   for (;;) {

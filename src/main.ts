@@ -1,6 +1,15 @@
 import "./style.css";
 import { columnGroups } from "./columns";
-import { banner, element, message, primaryButton, progressView, segmented } from "./dom";
+import {
+  actionBar,
+  banner,
+  element,
+  message,
+  primaryButton,
+  progressView,
+  segmented,
+  toast,
+} from "./dom";
 import { type FileFormat, download, exportFileName, toCsv, toExcel } from "./file";
 import { type Language, currentLanguage, setLanguage, t } from "./i18n";
 import { ImportView } from "./import-view";
@@ -74,12 +83,9 @@ function render(shop: Shop, choice: Choice, importView: ImportView): void {
     progress.show(t().creatingFile);
     download(format === "xlsx" ? await toExcel(table) : toCsv(table), exportFileName(format));
     const seconds = Math.max(1, Math.round((performance.now() - started) / 1000));
-    showStatus(
-      banner(
-        "success",
-        t().exportDone,
-        t().exportSummary(table.productCount, table.rows.length, seconds),
-      ),
+    status.hidden = true;
+    toast(
+      `${t().exportDone}: ${t().exportSummary(table.productCount, table.rows.length, seconds)}`,
     );
   };
   exportButton.addEventListener("click", async () => {
@@ -95,6 +101,9 @@ function render(shop: Shop, choice: Choice, importView: ImportView): void {
     }
   });
 
+  const exportBar = actionBar(selection, formatField, exportButton);
+  exportBar.firstElementChild!.append(status);
+
   const home = element(
     "div",
     { class: "page" },
@@ -103,12 +112,7 @@ function render(shop: Shop, choice: Choice, importView: ImportView): void {
       "div",
       { class: "page" },
       element("s-section", { heading: t().exportProducts }, picker.node),
-      element(
-        "div",
-        { class: "action-bar" },
-        element("div", { class: "action-controls" }, selection, formatField, exportButton),
-        status,
-      ),
+      exportBar,
     ),
   );
   // Die Startseite bleibt nur verborgen, so überstehen Auswahl und laufender Export den Import.
@@ -117,6 +121,7 @@ function render(shop: Shop, choice: Choice, importView: ImportView): void {
     home.hidden = importView.isOpen;
     importView.page.hidden = !importView.isOpen;
   };
+  importView.onBusy = (busy) => (languageField.disabled = busy);
   importView.render();
 
   app.replaceChildren(
@@ -150,4 +155,6 @@ async function init(): Promise<void> {
   }
 }
 
+// Nur im Admin schwebt Sidekick über der Seite.
+document.documentElement.classList.toggle("embedded", window.self !== window.top);
 void init();

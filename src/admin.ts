@@ -90,9 +90,27 @@ function pause(): void {
 }
 
 /** Fragt die Admin-API ab und wartet, wenn Shopify die Anfragen drosselt. */
-export async function adminQuery<T>(
+export function adminQuery<T>(query: string, variables: Record<string, unknown> = {}): Promise<T> {
+  return request(query, variables, true);
+}
+
+/**
+ * Schreibt. Nach einem Verbindungsfehler ist offen, ob Shopify den Befehl ausgeführt hat;
+ * ein zweiter Versuch könnte z. B. ein Produkt doppelt anlegen. Gedrosselte Befehle hat
+ * Shopify dagegen sicher nicht ausgeführt, die werden wiederholt.
+ */
+export function adminMutation<T>(query: string, variables: Record<string, unknown>): Promise<T> {
+  if (import.meta.env.MODE === "development") {
+    // Der Demo-Shop gehört Shopify und ist nur zum Lesen da.
+    return Promise.reject(new AdminError("Writing is disabled in the demo shop"));
+  }
+  return request(query, variables, false);
+}
+
+async function request<T>(
   query: string,
-  variables: Record<string, unknown> = {},
+  variables: Record<string, unknown>,
+  canRepeat: boolean,
 ): Promise<T> {
   const started = Date.now();
   let failures = 0;
@@ -109,9 +127,9 @@ export async function adminQuery<T>(
       continue;
     }
     if (!response.ok) {
-      // Alle Abfragen lesen nur, ein neuer Versuch schadet also nie. Ohne Rechte hilft er nicht.
+      // Ohne Rechte hilft kein neuer Versuch.
       const denied = response.status === 401 || response.status === 403;
-      if (!denied && ++failures < MAX_FAILURES) {
+      if (canRepeat && !denied && ++failures < MAX_FAILURES) {
         await sleep(1000 * failures);
         continue;
       }
@@ -130,9 +148,7 @@ export async function adminQuery<T>(
         continue;
       }
       throw new AdminError(
-        throttled
-          ? t().overloaded
-          : result.errors.map((error) => error.message).join("; "),
+        throttled ? t().overloaded : result.errors.map((error) => error.message).join("; "),
         result.errors[0]?.extensions?.code,
       );
     }

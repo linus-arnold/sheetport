@@ -2,93 +2,74 @@
 
 # Sheetport
 
-Sheetport exportiert Shopify-Produkte als Excel- oder CSV-Datei. Du wählst die
-Spalten für deinen Export selbst aus. So kannst du aus demselben Katalog eine
-kompakte Preisliste oder eine Bestandsübersicht für mehrere Standorte erstellen.
+Sheetport ist eine Shopify-App, die Produkte als Excel- oder CSV-Datei exportiert
+und geänderte Dateien wieder importiert. Sie läuft direkt im Shopify-Admin und
+braucht keinen eigenen Server.
 
-## Produkte exportieren
+## Export
 
-Öffne **Apps → Sheetport** im Shopify-Admin. Über die Suche findest du einzelne
-Spalten. Du kannst auch ganze Gruppen auswählen. Wähle anschließend **Excel**
-oder **CSV** und starte den **Export**.
+![Spaltenauswahl für den Export](assets/screenshot-export.png)
 
-| Für diese Aufgabe | Nützliche Spalten |
-| --- | --- |
-| Verkaufspreise prüfen | Produkttitel, Varianten-SKU, Verkaufspreis, Vergleichspreis |
-| Bestände abgleichen | Varianten-SKU, verfügbarer und reservierter Bestand je Standort |
-| Produktseiten überarbeiten | Handle, Beschreibung, SEO-Titel, Meta-Beschreibung, Bild-URLs |
+Spalten auswählen, Excel oder CSV wählen, exportieren. Zur Auswahl stehen unter
+anderem Preise, Bestände je Standort, Bilder, SEO, Vertriebskanäle, Kataloge und
+Metafelder.
 
-Weitere Spalten decken unter anderem Kollektionen, Vertriebskanäle, Katalogpreise,
-Einkaufspreise, Versand, Zoll und Metafelder ab.
+## Import
 
-Sheetport liest die Produktdaten aus Shopify und erstellt die Datei im Browser.
-Der Import von Änderungen in den Shop ist noch in Entwicklung.
+![Vorschau eines Imports](assets/screenshot-import.png)
 
-## Import-Vorschau
+Datei ablegen, Änderungen prüfen, importieren. Die Vorschau zeigt für jedes
+Produkt den alten und den neuen Wert. Geschrieben wird erst nach einem Klick auf
+**Importieren**. Danach vergleicht Sheetport die Datei noch einmal mit dem Shop
+und zeigt, was nicht geklappt hat.
 
-Lege eine Excel- oder CSV-Datei in der App ab. Sheetport vergleicht sie mit dem
-Shop und zeigt je Produkt den alten und den neuen Wert, dazu Fehler und
-Warnungen. Dabei wird nichts in Shopify geschrieben. Dateien aus Matrixify
-funktionieren ebenfalls.
+- Die Spaltennamen sind dieselben wie bei Matrixify, vorhandene Dateien
+  funktionieren also weiter.
+- Fehlt eine Spalte in der Datei, bleibt das Feld im Shop unverändert. Eine leere
+  Zelle leert das Feld, außer bei Pflichtangaben wie Titel, Preis und Bestand.
+- Löschen und Ersetzen (`DELETE`, `REPLACE` für Produkte, Varianten und Bilder)
+  sowie Katalogpreise lassen sich noch nicht importieren. Die Vorschau weist
+  darauf hin.
 
-## Aufbau der Datei
+Der Import ist neu und bisher nur mit nachgestellten Shopdaten getestet. Probiere
+ihn zuerst mit einem einzelnen Produkt aus.
 
-Die Spaltennamen und der Zeilenaufbau orientieren sich an Matrixify. Die
-Oberfläche lässt sich zwischen Deutsch und Englisch umschalten. Die Spaltennamen
-in der Datei bleiben auf Englisch. `ID` und `Handle` sind in jedem Export enthalten.
+## Einrichten
 
-**Wie viele Zeilen hat ein Produkt?** Wenn du Varianten und Bilder exportierst,
-teilen sie sich die Zeilen. Ein T-Shirt mit drei Größen und zwei Bildern ergibt
-zum Beispiel drei Zeilen. Der folgende Ausschnitt zeigt drei ausgewählte Spalten.
+Du brauchst einen Shopify-Shop, einen GitHub-Account und Node.js 24.
 
-| Title | Variant SKU | Image Src |
-| --- | --- | --- |
-| T-Shirt | TEE-S | https://example.com/front.jpg |
-| T-Shirt | TEE-M | https://example.com/back.jpg |
-| T-Shirt | TEE-L | |
+1. Dieses Repository forken und klonen. Im Fork unter **Settings → Pages** als
+   Quelle **GitHub Actions** wählen.
+2. `shopify.app.example.toml` nach `shopify.app.toml` kopieren und die App anlegen:
 
-Die Reihenfolge allein sagt nichts darüber aus, welches Bild zu welcher Variante
-gehört.
+   ```sh
+   npx @shopify/cli app config link
+   ```
 
-- **Bestände** – Spalten mit `Adjust` im Namen bleiben beim Export leer. Sie
-  sind für spätere Bestandskorrekturen vorgesehen.
-- **Metafelder** – Bei Verweisen enthält die Datei je nach Typ den Handle oder
-  den Dateinamen. Für Metaobjekte und Seiten bleibt die Shopify-ID erhalten.
-  Textlisten erscheinen als JSON.
+3. In `shopify.app.toml` die Adresse der GitHub-Pages-Seite bei `application_url`
+   und `redirect_urls` eintragen, zum Beispiel `https://name.github.io/sheetport/`.
+   Die Abschnitte `[access_scopes]` und `[access.admin]` müssen so aussehen wie in
+   der Vorlage.
+4. Im Fork unter **Settings → Secrets and variables → Actions → Variables** die
+   Variable `VITE_SHOPIFY_CLIENT_ID` mit der `client_id` aus `shopify.app.toml`
+   anlegen. Danach unter **Actions** den Workflow **Pages** starten.
+5. Die Einstellungen an Shopify übertragen:
 
-## Lokal entwickeln
+   ```sh
+   npx @shopify/cli app deploy
+   ```
 
-Der Entwicklungsserver nutzt den öffentlichen Demo-Shop der Shopify-Dokumentation.
-Für den ersten Export brauchst du daher keinen eigenen Shop. Der
-[Pages-Workflow](.github/workflows/pages.yml) verwendet Node.js 24.
+6. Im Shopify Dev Dashboard bei der App die benutzerdefinierte Verteilung wählen
+   und die App im Shop installieren. Sie steht dann im Admin unter **Apps**.
+
+Wer nur exportieren möchte, lässt bei `scopes` alle Einträge mit `write_` weg. Der
+Import-Knopf bleibt dann gesperrt.
+
+## Entwickeln
 
 ```sh
 npm ci
-npm run dev
+npm run dev     # läuft mit dem Demo-Shop der Shopify-Dokumentation, nur lesend
+npm test
+npm run build
 ```
-
-Öffne die von Vite ausgegebene Adresse im Browser. Mit `npm test` führst du
-die Tests aus. `npm run build` prüft die TypeScript-Typen und erstellt die
-statische Website in `dist/`.
-
-## Im eigenen Shop installieren
-
-Sheetport nutzt Polaris-Webkomponenten und greift über App Bridge direkt auf
-die Shopify Admin GraphQL API zu. Ein eigener Backend-Server ist dafür nicht
-erforderlich. Die folgenden Schritte verwenden GitHub Pages für das Hosting.
-
-1. **GitHub Pages aktivieren.** Erstelle einen Fork, klone ihn lokal und wähle
-   im Fork unter **Settings → Pages** die Quelle **GitHub Actions**.
-2. **Shopify-App verknüpfen.** Kopiere die [Konfigurationsvorlage](shopify.app.example.toml)
-   nach `shopify.app.toml`. Führe im Projektverzeichnis
-   `npx @shopify/cli app config link` aus und lege eine neue App an.
-3. **Website veröffentlichen.** Hinterlege die `client_id` aus `shopify.app.toml`
-   als GitHub-Actions-Variable `VITE_SHOPIFY_CLIENT_ID`. Verwende dafür nur die
-   öffentliche Client-ID. Starte unter **Actions** den Workflow **Pages**.
-4. **Shopify konfigurieren.** Trage die veröffentlichte Pages-URL einschließlich
-   des Repository-Pfads in `shopify.app.toml` bei `application_url` und unter
-   `[auth]` bei `redirect_urls` ein. Übernimm die Abschnitte `[access_scopes]`
-   und `[access.admin]` aus der Vorlage.
-5. **App installieren.** Veröffentliche die Konfiguration mit
-   `npx @shopify/cli app deploy`. Wähle im Shopify Dev Dashboard die
-   benutzerdefinierte Verteilung für den Shop und installiere die App.

@@ -18,6 +18,7 @@ export const shop: Shop = {
   variantMetafields: [],
   productCount: 1,
   variantCount: 2,
+  canWrite: true,
   problems: [],
 };
 
@@ -80,6 +81,7 @@ export const product: Product = {
   ),
   media: list(
     ...[1, 2, 3].map((n) => ({
+      id: `gid://shopify/MediaImage/${n}`,
       mediaContentType: "IMAGE",
       alt: null,
       image: { url: `https://cdn/${n}.png`, width: 10, height: 20 },
@@ -91,7 +93,12 @@ export const product: Product = {
     publication: { id: "gid://shopify/Publication/1" },
   }),
   metafields: list(
-    { namespace: "custom", key: "blatt", type: "file_reference", value: "gid://shopify/GenericFile/5" },
+    {
+      namespace: "custom",
+      key: "blatt",
+      type: "file_reference",
+      value: "gid://shopify/GenericFile/5",
+    },
     { namespace: "alt.app", key: "x", type: "number_integer", value: "3" },
     { namespace: "global", key: "title_tag", type: "string", value: "SEO" },
   ),
@@ -100,8 +107,6 @@ export const product: Product = {
 export const data: ExportData = {
   products: [product],
   variantsByProduct: new Map([[product.id, [variant(1), variant(2)]]]),
-  prices: new Map([
-    ["pl", new Map([[variant(2).id, { price: "9.90", compareAtPrice: null }]])],
-  ]),
+  prices: new Map([["pl", new Map([[variant(2).id, { price: "9.90", compareAtPrice: null }]])]]),
   references: new Map([["gid://shopify/GenericFile/5", "blatt.pdf"]]),
 };
