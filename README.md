@@ -34,8 +34,8 @@ und zeigt, was nicht geklappt hat.
   Sheetport noch einmal extra nach.
 - Katalogpreise lassen sich noch nicht importieren. Die Vorschau weist darauf hin.
 
-Der Import ist neu und bisher nur mit nachgestellten Shopdaten getestet. Probiere
-ihn zuerst mit einem einzelnen Produkt aus.
+Der Import ist neu und in einem Shopify-Testshop ausprobiert, aber noch nicht mit
+großen Datenmengen. Probiere ihn zuerst mit einem einzelnen Produkt aus.
 
 ## Einrichten
 
