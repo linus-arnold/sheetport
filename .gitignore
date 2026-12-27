@@ -1,0 +1,9 @@
+node_modules/
+dist/
+.env
+.env.*
+!.env.example
+# Enthält die Client-ID der eigenen App, Vorlage: shopify.app.example.toml
+shopify.app.toml
+.shopify/
+.claude/

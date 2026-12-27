@@ -1,0 +1,18 @@
+# Nach shopify.app.toml kopieren und client_id sowie die URLs eintragen.
+name = "Sheetport"
+client_id = "DEINE_CLIENT_ID"
+application_url = "https://DEINE-APP-URL/"
+embedded = true
+
+[access_scopes]
+scopes = "read_products"
+
+[access.admin]
+direct_api_mode = "online"
+embedded_app_direct_api_access = true
+
+[auth]
+redirect_urls = ["https://DEINE-APP-URL/"]
+
+[webhooks]
+api_version = "2026-10"

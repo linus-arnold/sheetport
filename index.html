@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="de">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="shopify-api-key" content="%VITE_SHOPIFY_CLIENT_ID%" />
+    <title>Sheetport</title>
+    <!-- App Bridge muss als erstes Skript und direkt vom Shopify-CDN laden. -->
+    <script src="https://cdn.shopify.com/shopifycloud/app-bridge.js"></script>
+    <script src="https://cdn.shopify.com/shopifycloud/polaris.js"></script>
+  </head>
+  <body>
+    <s-page heading="Sheetport">
+      <s-section heading="Verbindung zum Shop">
+        <s-paragraph id="status">Verbindung wird geprüft …</s-paragraph>
+      </s-section>
+      <s-section heading="Export">
+        <s-paragraph>Noch nicht gebaut.</s-paragraph>
+      </s-section>
+      <s-section heading="Import">
+        <s-paragraph>Noch nicht gebaut.</s-paragraph>
+      </s-section>
+    </s-page>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
