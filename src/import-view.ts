@@ -149,7 +149,15 @@ function productNode(product: ProductPreview, outcome?: Outcome): HTMLElement {
           element("p", { class: "hint" }, rowRange(product.rows)),
           ...(changes.length ? [changeTable(changes)] : []),
           ...items.map(itemNode),
-          ...(changes.length || items.length ? [] : [element("p", {}, t().import.nothingHere)]),
+          ...(changes.length || items.length
+            ? []
+            : [
+                element(
+                  "p",
+                  {},
+                  product.action === "delete" ? t().import.willDelete : t().import.nothingHere,
+                ),
+              ]),
         ),
       );
     },
