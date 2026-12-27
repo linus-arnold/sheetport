@@ -85,3 +85,31 @@ test("ersetzt Datei-IDs in Metafeldern durch Dateinamen", async () => {
   );
   expect(references.get(file)).toBe("Mörtel.pdf");
 });
+
+test("liest die Kanäle von Entwürfen aus der Liste, weil Shopify sie sonst verneint", async () => {
+  const [shop, pos] = ["gid://shopify/Publication/1", "gid://shopify/Publication/2"];
+  serve(({ query, variables }) => {
+    if (query.includes("query Channels")) {
+      expect(variables.ids).toEqual(["b"]);
+      const entry = { isPublished: false, publishDate: null, publication: { id: shop } };
+      return { data: { nodes: [{ id: "b", resourcePublicationsV2: list([entry]) }] } };
+    }
+    const flags = { p0: false, p1: false };
+    return {
+      data: {
+        list: list([
+          { id: "a", status: "ACTIVE", ...flags },
+          { id: "b", status: "DRAFT", ...flags },
+        ]),
+      },
+    };
+  });
+  const { products } = await loadExportData(
+    { ...request, channelIds: [shop, pos], parts: new Set(["channels"]) },
+    () => {},
+  );
+  expect(products.map(({ p0, p1 }) => [p0, p1])).toEqual([
+    [false, false],
+    [true, false],
+  ]);
+});

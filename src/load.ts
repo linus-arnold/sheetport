@@ -149,6 +149,7 @@ export interface LoadRequest {
  */
 const PAGE_SIZE = 250;
 const REFERENCES_PER_QUERY = 100;
+const FLAGS_PER_QUERY = 50;
 
 /** Unterliste eines Objekts, z. B. die Bilder eines Produkts. */
 interface Nested {
@@ -322,6 +323,39 @@ const publicationFlags = (prefix: "p" | "c", ids: (string | null)[]) =>
     )
     .join("\n");
 
+const isInactive = ({ status }: Product) => status === "DRAFT" || status === "ARCHIVED";
+
+/**
+ * Bei Entwürfen und archivierten Produkten verneint Shopify jede Veröffentlichung, auch wenn
+ * der Kanal zugewiesen ist. Die Zuweisung steht dann nur in der Liste der Kanäle.
+ * Varianten sind davon nicht betroffen.
+ */
+async function completeFlags(products: Product[], channelIds: string[]): Promise<void> {
+  const byId = new Map(products.map((product) => [product.id, product]));
+  const ids = [...byId.keys()];
+  const nested = PRODUCT_LISTS.channelDates!;
+  for (let start = 0; channelIds.length && start < ids.length; start += FLAGS_PER_QUERY) {
+    const { nodes } = await adminQuery<{
+      nodes: ({ id: string; resourcePublicationsV2: Connection<PublicationEntry> } | null)[];
+    }>(
+      `query Channels($ids: [ID!]!) {
+        nodes(ids: $ids) { ... on Product { id ${listQuery(nested, fit(channelIds.length))} } }
+      }`,
+      { ids: ids.slice(start, start + FLAGS_PER_QUERY) },
+    );
+    for (const node of nodes) {
+      if (!node) continue;
+      const product = byId.get(node.id)!;
+      await completeLists(node, [nested]);
+      for (const { publication, publishDate } of node.resourcePublicationsV2.nodes) {
+        const index = channelIds.indexOf(publication.id);
+        const isPlanned = publishDate !== null && Date.parse(publishDate) > Date.now();
+        if (index >= 0 && !isPlanned) product[`p${index}`] = true;
+      }
+    }
+  }
+}
+
 async function loadProducts(
   request: LoadRequest,
   onProgress: (count: number) => void,
@@ -338,6 +372,9 @@ async function loadProducts(
   const products: Product[] = [];
   for await (const page of pages<Product>("products", selection, PAGE_SIZE)) {
     for (const product of page) await completeLists(product, lists);
+    if (parts.has("channels")) {
+      await completeFlags(page.filter(isInactive), channelIds);
+    }
     products.push(...page);
     onProgress(page.length);
   }
