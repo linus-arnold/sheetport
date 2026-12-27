@@ -5,6 +5,7 @@ import type { ImageRef, MetafieldPlan, ProductPlan, StockPlan, VariantPlan } fro
 
 const METAFIELDS_PER_CALL = 25;
 const VARIANTS_PER_CALL = 100;
+const MEDIA_PER_CALL = 100;
 const MEDIA_CHECKS = 20;
 const MEDIA_PAUSE_MS = 1500;
 
@@ -103,13 +104,38 @@ function productOptions(variants: VariantPlan[]): OptionInput[] {
   }));
 }
 
+/** Wartet, bis Shopify neue Bilder geladen hat, und nennt die, bei denen das nicht ging. */
+export async function failedMedia(ids: string[]): Promise<Set<string>> {
+  const failed = new Set<string>();
+  let open = ids;
+  for (let check = 0; open.length && check < MEDIA_CHECKS; check++) {
+    if (check) await sleep(MEDIA_PAUSE_MS);
+    const waiting: string[] = [];
+    for (const batch of chunks(open, MEDIA_PER_CALL)) {
+      const nodes = await mediaStatus(batch);
+      batch.forEach((id, index) => {
+        const status = nodes[index]?.status;
+        if (status === "FAILED") failed.add(id);
+        else if (status && status !== "READY") waiting.push(id);
+      });
+    }
+    open = waiting;
+  }
+  return failed;
+}
+
+async function mediaStatus(ids: string[]) {
+  const { nodes } = await adminQuery<{ nodes: ({ status?: string } | null)[] }>(
+    "query MediaStatus($ids: [ID!]!) { nodes(ids: $ids) { ... on Media { status } } }",
+    { ids },
+  );
+  return nodes;
+}
+
 /** Ein neues Bild lässt sich erst zuordnen, wenn Shopify es heruntergeladen hat. */
 async function waitForMedia(ids: string[]): Promise<void> {
   for (let check = 0; check < MEDIA_CHECKS; check++) {
-    const { nodes } = await adminQuery<{ nodes: ({ status?: string } | null)[] }>(
-      "query MediaStatus($ids: [ID!]!) { nodes(ids: $ids) { ... on Media { status } } }",
-      { ids },
-    );
+    const nodes = await mediaStatus(ids);
     if (nodes.some((node) => node?.status === "FAILED")) throw new Error(t().import.imageFailed);
     if (nodes.every((node) => node?.status === "READY")) return;
     await sleep(MEDIA_PAUSE_MS);
@@ -315,19 +341,24 @@ async function deleteVariants(productId: string, ids: string[]): Promise<void> {
   }
 }
 
-/** Schreibt ein Produkt. Bricht beim ersten Fehler ab; bis dahin Geschriebenes bleibt. */
-export async function writePlan(original: ProductPlan): Promise<void> {
+/**
+ * Schreibt ein Produkt und nennt die IDs neuer Bilder. Bricht beim ersten Fehler ab;
+ * bis dahin Geschriebenes bleibt.
+ */
+export async function writePlan(original: ProductPlan): Promise<string[]> {
   // Neue IDs werden unterwegs eingetragen, die Vorschau soll davon nichts merken.
   const plan: ProductPlan = {
     ...original,
     variants: original.variants.map((variant) => ({ ...variant })),
   };
-  if (plan.deleteProduct) await deleteProduct(plan.deleteProduct);
-  else if (plan.replaces) await replaceProduct(plan, plan.replaces);
-  else {
-    await writeContent(plan);
-    await writePublications(plan.productId!, plan);
+  if (plan.replaces) return replaceProduct(plan, plan.replaces);
+  if (plan.deleteProduct) {
+    await deleteProduct(plan.deleteProduct);
+    return [];
   }
+  const mediaIds = await writeContent(plan);
+  await writePublications(plan.productId!, plan);
+  return mediaIds;
 }
 
 /**
@@ -337,11 +368,12 @@ export async function writePlan(original: ProductPlan): Promise<void> {
 async function replaceProduct(
   plan: ProductPlan,
   { id: oldId, handle }: { id: string; handle: string },
-): Promise<void> {
+): Promise<string[]> {
   // Den Handle belegt bis zum Löschen noch das alte Produkt.
   plan.input = { ...plan.input, handle: `${handle}-${crypto.randomUUID().slice(0, 8)}` };
+  let mediaIds: string[] = [];
   try {
-    const mediaIds = await writeContent(plan);
+    mediaIds = await writeContent(plan);
     // Die Bilder kommen oft vom alten Produkt, sie müssen vor dem Löschen kopiert sein.
     if (mediaIds.length) await waitForMedia(mediaIds);
   } catch (error) {
@@ -360,6 +392,7 @@ async function replaceProduct(
   }
   await writeProduct({ ...plan, input: { handle }, newImages: [] }, []);
   await writePublications(plan.productId!, plan);
+  return mediaIds;
 }
 
 async function findByHandle(handle: string): Promise<string | undefined> {

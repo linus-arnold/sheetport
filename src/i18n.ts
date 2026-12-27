@@ -173,6 +173,8 @@ const en = {
       `Inventory tracker “${name}” is not supported, only “shopify”`,
     noImageLink: (source: string) => `“${source}” is not a link to an image`,
     lastVariant: "A product needs at least one variant, so not all of them can be deleted",
+    notTracked: (variant: string) =>
+      `“${variant}”: Shopify does not track this stock, add the column “Variant Inventory Tracker” with “shopify”`,
     adjustWithReplace:
       "“Adjust” columns do not work together with REPLACE, please use the stock itself",
     optionWithoutName: (column: number) =>
@@ -388,6 +390,8 @@ const de: Messages = {
     unknownTracker: (name) => `Bestandsverfolgung „${name}“ geht nicht, nur „shopify“`,
     noImageLink: (source) => `„${source}“ ist kein Link zu einem Bild`,
     lastVariant: "Ein Produkt braucht mindestens eine Variante, es lassen sich nicht alle löschen",
+    notTracked: (variant) =>
+      `„${variant}“: Diesen Bestand zählt Shopify nicht mit, ergänze die Spalte „Variant Inventory Tracker“ mit „shopify“`,
     adjustWithReplace:
       "„Adjust“-Spalten gehen nicht zusammen mit REPLACE, bitte den Bestand selbst eintragen",
     optionWithoutName: (column) => `Der Name von Option ${column} fehlt (Option${column} Name)`,

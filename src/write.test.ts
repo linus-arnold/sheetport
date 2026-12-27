@@ -4,7 +4,7 @@ import { setLanguage } from "./i18n";
 import type { ExportData, Product, Variant } from "./load";
 import { buildPreview } from "./preview";
 import { data, product, shop, variant } from "./test-data";
-import { writePlan } from "./write";
+import { failedMedia, writePlan } from "./write";
 
 // biome-ignore lint: Die Nachbildung nimmt beliebige Eingaben der API entgegen.
 type Any = any;
@@ -733,6 +733,39 @@ test("[IGNORE] bei der Artikelnummer erscheint nicht als Name der Variante", () 
   const row = { ID, "Variant SKU": "[IGNORE]", "Variant Price": 5 };
   const [item] = previewOf([row]).products[0]!.items;
   expect(item).toMatchObject({ name: "001", changes: [{ header: "Variant Price" }] });
+});
+
+test("[IGNORE] in Variantenspalten macht aus einer Bildzeile keine Variante", async () => {
+  await importRows(
+    { Handle: "neu", Title: "Neu", "Variant Price": 5, "Image Src": "https://x/a.png" },
+    { Handle: "neu", "Variant Price": "[IGNORE]", "Image Src": "https://x/b.png" },
+  );
+  expect(fake.data.products.at(-1)!.media!.nodes).toHaveLength(2);
+});
+
+test("Leerzeichen am Rand sind keine Änderung", () => {
+  const [entry] = previewOf([{ ID, Title: ` ${product.title} `, Vendor: "Hersteller " }]).products;
+  expect(entry!.action).toBe("unchanged");
+});
+
+test("findet ein Produkt auch über einen Handle, den Shopify umgewandelt hat", () => {
+  fake.data.products[0]!.handle = "grosser-moertel-u";
+  const [entry] = previewOf([{ Handle: "Großer Moertel Ü", Vendor: "X" }]).products;
+  expect(entry).toMatchObject({ action: "update", changes: [{ header: "Vendor" }] });
+});
+
+test("warnt bei Bestand ohne Bestandsverfolgung", () => {
+  const row = { Handle: "neu", Title: "Neu", "Inventory Available: Lager": 5 };
+  expect(previewOf([row]).products[0]!.warnings).toHaveLength(1);
+  const tracked = { ...row, "Variant Inventory Tracker": "shopify" };
+  expect(previewOf([tracked]).products[0]!.warnings).toEqual([]);
+});
+
+test("meldet Bilder, die Shopify nicht laden konnte", async () => {
+  fake.MediaStatus = ({ ids }: Any) => ({
+    nodes: ids.map((id: string) => ({ status: id === "b" ? "FAILED" : "READY" })),
+  });
+  expect(await failedMedia(["a", "b"])).toEqual(new Set(["b"]));
 });
 
 test("reißt beim Löschen des alten Produkts die Verbindung ab, bleibt das neue", async () => {

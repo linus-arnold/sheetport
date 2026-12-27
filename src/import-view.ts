@@ -24,7 +24,7 @@ import {
 import { type ImportTable, readTable } from "./read-file";
 import { type Collection, type Shop, loadCollections } from "./shop";
 import { loadFor } from "./table";
-import { writePlan } from "./write";
+import { failedMedia, writePlan } from "./write";
 
 const PRODUCTS_PER_PAGE = 50;
 const MAX_TEXT = 160;
@@ -385,6 +385,7 @@ export class ImportView {
   /** Schreibt genau das, was die Vorschau zeigt, Produkt für Produkt. */
   private async import(products: ProductPreview[], bar: HTMLElement): Promise<void> {
     const outcomes = new Map<number, Outcome>();
+    const newMedia = new Map<string, Outcome>();
     this.total = products.length;
     this.stopped = false;
     const progress = progressView(products.length);
@@ -402,21 +403,36 @@ export class ImportView {
         if (this.stopped) break;
         progress.show(t().import.importing(index + 1, products.length), index);
         try {
-          await writePlan(plan!);
-          outcomes.set(rows[0]!, { error: null, notes: [] });
+          const mediaIds = await writePlan(plan!);
+          const outcome: Outcome = { error: null, notes: [] };
+          outcomes.set(rows[0]!, outcome);
+          for (const id of mediaIds) newMedia.set(id, outcome);
         } catch (error) {
           outcomes.set(rows[0]!, { error: message(error), notes: [t().import.partlySaved] });
         }
       }
       stop.remove();
       progress.show(t().import.checking);
-      await this.verify(outcomes);
+      await Promise.all([this.verify(outcomes), this.checkMedia(newMedia)]);
     } finally {
       window.removeEventListener("beforeunload", warn);
       this.outcomes = outcomes;
       this.filter = "all";
       this.onBusy(false);
       this.render();
+    }
+  }
+
+  /** Einen kaputten Bildlink nimmt Shopify zuerst an und meldet ihn erst später. */
+  private async checkMedia(newMedia: Map<string, Outcome>): Promise<void> {
+    try {
+      const failed = await failedMedia([...newMedia.keys()]);
+      const affected = new Set([...failed].map((id) => newMedia.get(id)!));
+      for (const { notes } of affected) notes.push(t().import.imageFailed);
+    } catch (error) {
+      for (const { notes } of new Set(newMedia.values())) {
+        notes.push(`${t().import.checkFailed}: ${message(error)}`);
+      }
     }
   }
 

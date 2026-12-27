@@ -69,7 +69,8 @@ function canonical(kind: Kind, header: string, cell: Exclude<Cell, null>): strin
     case "date":
       return /^\d{4}-\d\d-\d\d/.test(text) ? text : undefined;
     case "text":
-      return String(cell).replace(/\r\n?/g, "\n");
+      // Leerzeichen am Rand schneidet Shopify ab.
+      return text.replace(/\r\n?/g, "\n");
   }
 }
 

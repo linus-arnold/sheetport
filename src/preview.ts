@@ -221,6 +221,11 @@ class Lookup {
     }
   }
 
+  /** Shopify wandelt Großbuchstaben, Umlaute und Leerzeichen in einem Handle selbst um. */
+  handle(handle: string): Product | undefined {
+    return this.byHandle.get(handle) ?? this.byHandle.get(toHandle(handle));
+  }
+
   variants(product: Product | undefined): Variant[] {
     return product ? (this.data.variantsByProduct.get(product.id) ?? []) : [];
   }
@@ -258,7 +263,7 @@ function identify(line: Line, lookup: Lookup): { key: string } & Omit<Group, "li
     if (product) return result("", product);
     warnings.push(t().import.idNotFound(id));
   }
-  if (handle) return result(`handle:${handle}`, lookup.byHandle.get(handle));
+  if (handle) return result(`handle:${toHandle(handle) || handle}`, lookup.handle(handle));
   if (title) {
     const matches = lookup.byTitle.get(title) ?? [];
     if (matches.length > 1) errors.push(t().import.titleNotUnique(title, matches.length));
@@ -553,7 +558,8 @@ class ProductComparison {
         continue;
       }
       if (column.header === "Handle") {
-        const other = this.lookup.byHandle.get(String(change.after));
+        const other = this.lookup.handle(String(change.after));
+        if (other && other === this.product && !replace) continue;
         if (other && other !== this.product && other !== this.replaced) {
           this.errors.push(t().import.handleTaken(String(change.after), other.title));
         }
@@ -725,7 +731,7 @@ class ProductComparison {
   private hasVariant(line: Line): boolean {
     const headers = this.columns.variant.map((column) => column.header);
     return ["Variant ID", "Variant Barcodes", "Variant Image", ...headers].some(
-      (header) => line.text(header) !== "",
+      (header) => !["", "[IGNORE]"].includes(line.text(header)),
     );
   }
 
@@ -904,6 +910,7 @@ class ProductComparison {
         continue;
       }
       const changes = this.variantChanges(line, variant);
+      this.checkTracking(changes, variant, name);
       if (variant) {
         if (changes.length) {
           this.items.push({
@@ -941,6 +948,18 @@ class ProductComparison {
     for (const variant of variants.filter((entry) => !listed.has(entry))) {
       const name = this.variantName(undefined, variant);
       this.items.push({ kind: "variant", name, action: "delete", changes: [], variant });
+    }
+  }
+
+  /** Ohne Bestandsverfolgung speichert Shopify die Zahl, zählt aber nicht mit. */
+  private checkTracking(changes: Change[], variant: Variant | undefined, name: string): void {
+    const tracker = changes.find(({ header }) => header === "Variant Inventory Tracker");
+    const isTracked = tracker ? !isEmpty(tracker.after) : variant?.inventoryItem.tracked;
+    const setsStock = changes.some(({ header }) =>
+      /^(Inventory Available|Variant Inventory (Qty|Adjust)$)/.test(header),
+    );
+    if (setsStock && (variant ? isTracked === false : !isTracked)) {
+      this.warnings.push(t().import.notTracked(name));
     }
   }
 
