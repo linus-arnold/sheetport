@@ -1,5 +1,5 @@
 import { afterEach, expect, test, vi } from "vitest";
-import { loadCollections } from "./shop";
+import { loadChannels, loadCollections } from "./shop";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -25,5 +25,26 @@ test("erkennt automatische Kollektionen auch ohne frühere Regeln", async () => 
     "neue-bedingungen",
     "von-einer-app",
     "aus-kollektionen",
+  ]);
+});
+
+test("Kanäle heißen in jeder Sprache gleich und stehen alphabetisch", async () => {
+  const channel = (name: string, handle: string) => ({
+    id: handle,
+    name,
+    channels: { nodes: [{ handle }] },
+  });
+  const nodes = [
+    channel("Onlineshop", "online_store"),
+    channel("Shop", "shop-72"),
+    channel("Schaltfläche „Kaufen“", "unbekannt"),
+  ];
+  vi.stubGlobal("fetch", async () =>
+    Response.json({ data: { list: { nodes, pageInfo: { hasNextPage: false, endCursor: null } } } }),
+  );
+  expect((await loadChannels()).map(({ name }) => name)).toEqual([
+    "Buy Button",
+    "Online Store",
+    "Shop",
   ]);
 });

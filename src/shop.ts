@@ -156,17 +156,19 @@ const CHANNEL_NAMES: Record<string, string> = {
 /** Falls die Kennung des Kanals anders lautet als erwartet */
 const TRANSLATED_NAMES: Record<string, string> = { "Schaltfläche „Kaufen“": "Buy Button" };
 
-async function loadChannels(): Promise<Channel[]> {
+export async function loadChannels(): Promise<Channel[]> {
   const publications = await loadList<Named & { channels: { nodes: { handle: string }[] } }>(
     "publications",
     "",
     "{ id name channels(first: 1) { nodes { handle } } }",
   );
-  return publications.map(({ id, name, channels }) => ({
-    id,
-    name: CHANNEL_NAMES[channels.nodes[0]?.handle ?? ""] ?? TRANSLATED_NAMES[name] ?? name,
-    localName: name,
-  }));
+  return publications
+    .map(({ id, name, channels }) => ({
+      id,
+      name: CHANNEL_NAMES[channels.nodes[0]?.handle ?? ""] ?? TRANSLATED_NAMES[name] ?? name,
+      localName: name,
+    }))
+    .sort((a, b) => a.name.localeCompare(b.name, "en"));
 }
 
 /** Macht aus „Published: Onlineshop“ den Spaltennamen, den Sheetport überall verwendet. */

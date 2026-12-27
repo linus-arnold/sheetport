@@ -112,6 +112,10 @@ const fulfillmentService = (variant: Variant) =>
   variant.inventoryItem.inventoryLevels?.nodes.find((level) => level.location.fulfillmentService)
     ?.location.fulfillmentService?.handle ?? "manual";
 
+/** Shopify übersetzt Kategorien; „ohne Kategorie“ steht wie bei Matrixify auf Englisch in der Datei. */
+const categoryText = (category: Product["category"], field: "name" | "fullName") =>
+  category && (numericId(category.id) === "na" ? "Uncategorized" : category[field]);
+
 const collectionHandles = (product: Product, { data }: Row, smart?: boolean) =>
   (product.collections?.nodes ?? [])
     .filter(({ handle }) => smart === undefined || data.smartCollections.has(handle) === smart)
@@ -363,8 +367,8 @@ export function columnGroups(shop: Shop): ColumnGroup[] {
       key: "category",
       columns: [
         productColumn("Category: ID", ({ category }) => category && numericId(category.id)),
-        productColumn("Category: Name", ({ category }) => category?.name ?? null),
-        productColumn("Category", ({ category }) => category?.fullName ?? null),
+        productColumn("Category: Name", ({ category }) => categoryText(category, "name")),
+        productColumn("Category", ({ category }) => categoryText(category, "fullName")),
       ],
     },
     {

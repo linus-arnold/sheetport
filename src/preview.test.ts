@@ -265,6 +265,23 @@ test("„Stocked“ lässt den Bestand stehen und nimmt fehlende Varianten am St
   expect(run("1", "viel").errors).toHaveLength(1);
 });
 
+test("„Ohne Kategorie“ gilt auf Englisch und in der Sprache des Shops als unverändert", () => {
+  const shopData = structuredClone(data);
+  const name = "Nicht kategorisiert";
+  shopData.products[0]!.category = {
+    id: "gid://shopify/TaxonomyCategory/na",
+    name,
+    fullName: name,
+  };
+  for (const text of ["Uncategorized", name]) {
+    const row = { ID, "Category: ID": "na", "Category: Name": text, Category: text };
+    expect(previewAll([row], shopData)).toMatchObject({
+      products: [{ action: "unchanged", errors: [] }],
+      ignored: [],
+    });
+  }
+});
+
 test("Barcodes: ergänzen, entfernen, ersetzen", () => {
   const codes = (command: string, value: string | null) =>
     preview({
