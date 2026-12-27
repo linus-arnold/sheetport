@@ -9,8 +9,9 @@ import {
   progressView,
 } from "./dom";
 import type { Cell } from "./format";
-import { t } from "./i18n";
+import { type Deletions, t } from "./i18n";
 import type { ExportData } from "./load";
+import type { ProductPlan } from "./plan";
 import {
   type Action,
   type Change,
@@ -117,11 +118,11 @@ function rowRange(rows: number[]): string {
   return t().import.rows(first === last ? String(first) : `${first}–${last}`);
 }
 
-const outcomeBadge = ({ error }: Outcome) =>
+const outcomeBadge = ({ error }: Outcome, action: Action) =>
   element(
     "span",
     { class: `action action-${error ? "error" : "create"}` },
-    error ? t().import.failedShort : t().import.done,
+    error ? t().import.failedShort : action === "delete" ? t().import.deleted : t().import.done,
   );
 
 function productNode(product: ProductPreview, outcome?: Outcome): HTMLElement {
@@ -131,7 +132,7 @@ function productNode(product: ProductPreview, outcome?: Outcome): HTMLElement {
     element(
       "summary",
       {},
-      outcome ? outcomeBadge(outcome) : badge(product.action),
+      outcome ? outcomeBadge(outcome, product.action) : badge(product.action),
       element("span", { class: "product-title" }, product.title),
       element("span", { class: "product-info" }, counts(product) || rowRange(product.rows)),
     ),
@@ -169,6 +170,18 @@ interface Outcome {
   error: string | null;
   /** Hinweise aus der Kontrolle nach dem Import */
   notes: string[];
+}
+
+function deletions(products: ProductPreview[]): Deletions {
+  const plans = products.flatMap(({ plan }) => (plan ? [plan] : []));
+  const sum = (count: (plan: ProductPlan) => number) =>
+    plans.reduce((total, plan) => total + count(plan), 0);
+  return {
+    products: sum(({ deleteProduct }) => (deleteProduct ? 1 : 0)),
+    replaced: sum(({ replaces }) => (replaces ? 1 : 0)),
+    variants: sum(({ deleteVariants }) => deleteVariants.length),
+    images: sum(({ deleteImages }) => deleteImages.length),
+  };
 }
 
 /** Ablagefeld auf der Startseite und die eigene Seite, die sich nach dem Ablegen öffnet. */
@@ -344,10 +357,17 @@ export class ImportView {
       start,
     );
     start.addEventListener("click", async () => {
+      const deletes = t().import.deletes(deletions(pending));
       const confirmed = await confirmDialog(
         t().import.confirm(pending.length),
         t().import.confirmText,
-        { cancel: t().import.cancel, confirm: t().import.start },
+        {
+          cancel: t().import.cancel,
+          confirm: deletes.length ? t().import.startDeleting : t().import.start,
+        },
+        deletes.length
+          ? { title: t().import.deletesTitle, items: deletes, check: t().import.deletesCheck }
+          : undefined,
       );
       if (confirmed) await this.import(pending, bar);
     });
@@ -398,14 +418,15 @@ export class ImportView {
     try {
       const data = await loadFor(neededParts(table, this.shop), this.shop, () => {});
       const { products } = buildPreview(table, data, this.shop, collections, true);
-      for (const { rows, changes, items, errors } of products) {
+      for (const { rows, action, changes, items, errors } of products) {
         const outcome = outcomes.get(rows[0]!);
         if (!outcome || outcome.error) continue;
+        if (action === "delete") outcome.notes.push(t().import.stillThere);
         // Neue Bilder verarbeitet Shopify noch eine Weile weiter.
         const open = [
           ...changes,
           ...items
-            .filter(({ kind }) => kind === "variant")
+            .filter((item) => item.kind === "variant" || item.action === "delete")
             .flatMap((item) => (item.changes.length ? item.changes : [{ label: item.name }])),
         ];
         const labels = [...new Set(open.map(({ label }) => label))];

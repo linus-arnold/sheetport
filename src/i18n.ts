@@ -1,5 +1,13 @@
 export type Language = "en" | "de";
 
+/** Was ein Import endgültig löscht */
+export interface Deletions {
+  products: number;
+  replaced: number;
+  variants: number;
+  images: number;
+}
+
 const en = {
   loadingShop: "Loading shop data",
   openInShopifyTitle: "Please open in Shopify",
@@ -52,6 +60,19 @@ const en = {
         : `Really change ${count.toLocaleString("en")} products?`,
     confirmText: "The values from the file are written to your shop. This cannot be undone.",
     cancel: "Cancel",
+    deletes: ({ products, replaced, variants, images }: Deletions) =>
+      [
+        products && `${products.toLocaleString("en")} ${products === 1 ? "product" : "products"}`,
+        replaced &&
+          `${replaced.toLocaleString("en")} ${replaced === 1 ? "product" : "products"} (created again from the file)`,
+        variants && `${variants.toLocaleString("en")} ${variants === 1 ? "variant" : "variants"}`,
+        images && `${images.toLocaleString("en")} ${images === 1 ? "image" : "images"}`,
+      ].filter((part) => typeof part === "string"),
+    deletesTitle: "This will be deleted permanently:",
+    deletesCheck: "Yes, delete permanently",
+    startDeleting: "Import and delete",
+    deleted: "Deleted",
+    stillThere: "The product still exists",
     stop: "Stop",
     done: "Imported",
     failedShort: "Failed",
@@ -138,7 +159,6 @@ const en = {
     smartCollection: (title: string) =>
       `“${title}” is a smart collection, products cannot be added by hand`,
     collectionNotFound: (name: string) => `The collection “${name}” does not exist and is skipped`,
-    noDeleteYet: "Deleting and replacing is not possible yet, this product is skipped",
     ignoredColumns: "Cannot be imported yet, changes in these columns are ignored",
     metafieldType: (label: string) => `The type of the metafield “${label}” is missing`,
     notAList: (label: string) => `“${label}” needs a list such as ["a", "b"]`,
@@ -151,7 +171,16 @@ const en = {
     unknownTracker: (name: string) =>
       `Inventory tracker “${name}” is not supported, only “shopify”`,
     noImageLink: (source: string) => `“${source}” is not a link to an image`,
-    noOptionsYet: "The product has no options yet, so no further variants can be added",
+    lastVariant: "A product needs at least one variant, so not all of them can be deleted",
+    adjustWithReplace:
+      "“Adjust” columns do not work together with REPLACE, please use the stock itself",
+    optionWithoutName: (column: number) =>
+      `The name of option ${column} is missing (Option${column} Name)`,
+    optionNames: (names: string) => `One option has several names in the file: ${names}`,
+    optionNeedsAll: (name: string) =>
+      `The option “${name}” is new, so the file must contain all variants of the product`,
+    optionGone: (name: string) => `The option “${name}” no longer exists`,
+    copyLeft: (handle: string) => `An unfinished copy is left in the shop: ${handle}`,
     optionIncomplete: (row: number) => `Row ${row}: option name or value is missing`,
     imageNotUnique: (name: string) => `Several images are called “${name}”`,
     imageNotFound: (name: string) => `The image “${name}” does not exist and cannot be deleted`,
@@ -246,6 +275,19 @@ const de: Messages = {
     confirmText:
       "Die Werte aus der Datei werden in deinen Shop geschrieben. Das lässt sich nicht rückgängig machen.",
     cancel: "Abbrechen",
+    deletes: ({ products, replaced, variants, images }) =>
+      [
+        products && `${products.toLocaleString("de")} ${products === 1 ? "Produkt" : "Produkte"}`,
+        replaced &&
+          `${replaced.toLocaleString("de")} ${replaced === 1 ? "Produkt" : "Produkte"} (danach neu angelegt aus der Datei)`,
+        variants && `${variants.toLocaleString("de")} ${variants === 1 ? "Variante" : "Varianten"}`,
+        images && `${images.toLocaleString("de")} ${images === 1 ? "Bild" : "Bilder"}`,
+      ].filter((part) => typeof part === "string"),
+    deletesTitle: "Das wird endgültig gelöscht:",
+    deletesCheck: "Ja, endgültig löschen",
+    startDeleting: "Importieren und löschen",
+    deleted: "Gelöscht",
+    stillThere: "Das Produkt gibt es noch",
     stop: "Anhalten",
     done: "Importiert",
     failedShort: "Fehlgeschlagen",
@@ -331,7 +373,6 @@ const de: Messages = {
     smartCollection: (title) =>
       `„${title}“ ist eine automatische Kollektion, dort lassen sich keine Produkte von Hand hinzufügen`,
     collectionNotFound: (name) => `Die Kollektion „${name}“ gibt es nicht, sie wird ausgelassen`,
-    noDeleteYet: "Löschen und Ersetzen geht noch nicht, dieses Produkt wird ausgelassen",
     ignoredColumns: "Noch nicht importierbar, Änderungen in diesen Spalten werden ignoriert",
     metafieldType: (label) => `Beim Metafeld „${label}“ fehlt der Typ`,
     notAList: (label) => `„${label}“ braucht eine Liste wie ["a", "b"]`,
@@ -344,8 +385,15 @@ const de: Messages = {
     stockConflict: (location) => `In der Datei stehen zwei verschiedene Bestände für „${location}“`,
     unknownTracker: (name) => `Bestandsverfolgung „${name}“ geht nicht, nur „shopify“`,
     noImageLink: (source) => `„${source}“ ist kein Link zu einem Bild`,
-    noOptionsYet:
-      "Das Produkt hat noch keine Optionen, darum lassen sich keine weiteren Varianten anlegen",
+    lastVariant: "Ein Produkt braucht mindestens eine Variante, es lassen sich nicht alle löschen",
+    adjustWithReplace:
+      "„Adjust“-Spalten gehen nicht zusammen mit REPLACE, bitte den Bestand selbst eintragen",
+    optionWithoutName: (column) => `Der Name von Option ${column} fehlt (Option${column} Name)`,
+    optionNames: (names) => `Eine Option hat in der Datei mehrere Namen: ${names}`,
+    optionNeedsAll: (name) =>
+      `Die Option „${name}“ ist neu, dafür müssen alle Varianten des Produkts in der Datei stehen`,
+    optionGone: (name) => `Die Option „${name}“ gibt es nicht mehr`,
+    copyLeft: (handle) => `Im Shop liegt noch eine unfertige Kopie: ${handle}`,
     optionIncomplete: (row) => `Zeile ${row}: Name oder Wert einer Option fehlt`,
     imageNotUnique: (name) => `Mehrere Bilder heißen „${name}“`,
     imageNotFound: (name) => `Das Bild „${name}“ gibt es nicht, es kann also nicht gelöscht werden`,

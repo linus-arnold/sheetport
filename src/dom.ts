@@ -105,22 +105,38 @@ export function toast(text: string): void {
   setTimeout(() => node.remove(), 4000);
 }
 
-/** Fragt nach, bevor etwas geschrieben wird. Vorausgewählt ist das Abbrechen. */
+/**
+ * Fragt nach, bevor etwas geschrieben wird. Vorausgewählt ist das Abbrechen.
+ * Mit `danger` muss man das Löschen zusätzlich ankreuzen.
+ */
 export function confirmDialog(
   title: string,
   text: string,
   labels: { cancel: string; confirm: string },
+  danger?: { title: string; items: string[]; check: string },
 ): Promise<boolean> {
   const cancel = element("button", { type: "button", class: "secondary-button" }, labels.cancel);
   const confirm = primaryButton(labels.confirm);
   const dialog = document.createElement("dialog");
   dialog.className = "dialog";
   dialog.setAttribute("aria-label", title);
-  dialog.append(
-    element("h2", {}, title),
-    element("p", {}, text),
-    element("div", { class: "dialog-buttons" }, cancel, confirm),
-  );
+  dialog.append(element("h2", {}, title), element("p", {}, text));
+  if (danger) {
+    const check = element("input", { type: "checkbox" });
+    confirm.disabled = true;
+    confirm.classList.add("danger-button");
+    check.addEventListener("change", () => (confirm.disabled = !check.checked));
+    dialog.append(
+      element(
+        "div",
+        { class: "danger" },
+        element("strong", {}, danger.title),
+        element("ul", {}, ...danger.items.map((item) => element("li", {}, item))),
+        element("label", {}, check, danger.check),
+      ),
+    );
+  }
+  dialog.append(element("div", { class: "dialog-buttons" }, cancel, confirm));
   document.body.append(dialog);
   return new Promise((resolve) => {
     cancel.addEventListener("click", () => dialog.close());

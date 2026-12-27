@@ -16,6 +16,21 @@ export interface ProductPlan {
   variants: VariantPlan[];
   publish: string[];
   unpublish: string[];
+  /** Das Produkt wird nur gelöscht. */
+  deleteProduct: string | null;
+  /** Vorhandenes Produkt, das nach dem Anlegen des neuen gelöscht wird */
+  replaces: { id: string; handle: string } | null;
+  options: OptionsPlan;
+  deleteVariants: string[];
+  /** Löscht erst nach dem Anlegen, denn ein Produkt braucht immer mindestens eine Variante. */
+  deleteVariantsLast: boolean;
+  deleteImages: string[];
+}
+
+export interface OptionsPlan {
+  rename: { from: string; to: string }[];
+  /** Neue Optionen; der Wert gilt zunächst für alle vorhandenen Varianten. */
+  create: { name: string; value: string }[];
 }
 
 /** Vorhandenes Bild mit ID oder neues Bild mit seinem Link */
@@ -64,7 +79,7 @@ const PRODUCT_FIELDS: Record<string, string> = {
 };
 const OTHER_PRODUCT_FIELDS = ["Tags", "Status", "Gift Card", "Category: ID", "Custom Collections"];
 const VARIANT_FIELDS =
-  /^(Option\d Value|Variant (Position|SKU|Barcodes|Image|Price|Compare At Price|Taxable|Inventory Tracker|Inventory Policy|Cost|Requires Shipping|Packed (Length|Width|Height|Dimension Unit)|Weight|Weight Unit|Country of Origin|Province of Origin|HS Code|Unit Price: .+))$/;
+  /^(Option\d (Name|Value)|Variant (Position|SKU|Barcodes|Image|Price|Compare At Price|Taxable|Inventory Tracker|Inventory Policy|Cost|Requires Shipping|Packed (Length|Width|Height|Dimension Unit)|Weight|Weight Unit|Country of Origin|Province of Origin|HS Code|Unit Price: .+))$/;
 const TOTAL_STOCK = /^Variant Inventory (Qty|Adjust)$/;
 const LOCATION_STOCK = /^Inventory Available(?: Adjust)?: (.+)$/;
 const PUBLISHED = /^Published: (.+)$/;
@@ -297,16 +312,9 @@ function variantPlan(item: ItemPreview, shop: Shop): VariantPlan {
   };
 }
 
-/** Übersetzt die Vorschau eines Produkts in Schreibbefehle; wirft, wenn etwas nicht aufgeht. */
-export function planProduct(
-  product: Product | undefined,
-  changes: Change[],
-  items: ItemPreview[],
-  shop: Shop,
-  collectionIds: string[],
-): ProductPlan {
-  const plan: ProductPlan = {
-    productId: product?.id ?? null,
+export function emptyPlan(productId: string | null): ProductPlan {
+  return {
+    productId,
     input: {},
     metafields: [],
     newImages: [],
@@ -315,7 +323,24 @@ export function planProduct(
     variants: [],
     publish: [],
     unpublish: [],
+    deleteProduct: null,
+    replaces: null,
+    options: { rename: [], create: [] },
+    deleteVariants: [],
+    deleteVariantsLast: false,
+    deleteImages: [],
   };
+}
+
+/** Übersetzt die Vorschau eines Produkts in Schreibbefehle; wirft, wenn etwas nicht aufgeht. */
+export function planProduct(
+  product: Product | undefined,
+  changes: Change[],
+  items: ItemPreview[],
+  shop: Shop,
+  collectionIds: string[],
+): ProductPlan {
+  const plan = emptyPlan(product?.id ?? null);
   const seo: Record<string, string> = {};
   for (const change of changes) {
     const { header, after } = change;
@@ -345,6 +370,11 @@ export function planProduct(
   if (product && "handle" in plan.input) plan.input.redirectNewHandle = true;
 
   for (const item of items) {
+    if (item.action === "delete") {
+      if (item.variant) plan.deleteVariants.push(item.variant.id);
+      if (item.media) plan.deleteImages.push(item.media.id);
+      continue;
+    }
     if (item.kind === "variant") {
       const variant = variantPlan(item, shop);
       plan.variants.push(variant);

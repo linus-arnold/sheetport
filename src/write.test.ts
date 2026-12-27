@@ -136,6 +136,9 @@ class FakeShop {
     };
     this.applyProduct(target, input);
     target.handle ||= target.title.toLowerCase();
+    if (this.data.products.some(({ handle }) => handle === target.handle)) {
+      return { result: { product: null, userErrors: [{ message: "Handle taken" }] } };
+    }
     this.data.products.push(target);
     this.data.variantsByProduct.set(id, []);
     const options = (input.product.productOptions ?? []).map((option: Any) => ({
@@ -146,6 +149,55 @@ class FakeShop {
       this.newVariant(id, options.length ? options : [{ name: "Title", value: "Default Title" }]),
     );
     return this.productResult(id, mediaCount);
+  }
+
+  ProductExists = ({ id }: Any) => ({ product: this.product(id) ?? null });
+  ProductOptions = ({ id }: Any) => ({
+    product: {
+      options: this.variants(id)[0]!.selectedOptions.map(({ name }) => ({ id: `o:${name}`, name })),
+    },
+  });
+
+  RenameOption({ productId, option }: Any) {
+    for (const entry of this.variants(productId)) {
+      entry.selectedOptions.find(({ name }) => `o:${name}` === option.id)!.name = option.name;
+    }
+    return { result: { userErrors: [] } };
+  }
+
+  CreateOptions({ productId, options }: Any) {
+    for (const entry of this.variants(productId)) {
+      const kept = entry.selectedOptions.filter(({ value }) => value !== "Default Title");
+      const added = options.map(({ name, values }: Any) => ({ name, value: values[0].name }));
+      entry.selectedOptions = [...kept, ...added];
+    }
+    return { result: { userErrors: [] } };
+  }
+
+  DeleteVariants({ productId, variantsIds }: Any) {
+    const rest = this.variants(productId).filter(({ id }) => !variantsIds.includes(id));
+    if (!rest.length) throw new Error("Letzte Variante gelöscht");
+    rest.forEach((entry, index) => (entry.position = index + 1));
+    this.data.variantsByProduct.set(productId, rest);
+    return { result: { userErrors: [] } };
+  }
+
+  DeleteImages({ productId, mediaIds }: Any) {
+    const { media } = this.product(productId);
+    media!.nodes = media!.nodes.filter(({ id }) => !mediaIds.includes(id));
+    return { result: { mediaUserErrors: [] } };
+  }
+
+  DeleteProduct({ input }: Any) {
+    this.data.products = this.data.products.filter(({ id }) => id !== input.id);
+    this.data.variantsByProduct.delete(input.id);
+    return { result: { userErrors: [] } };
+  }
+
+  /** Shopify lehnt zwei Varianten mit denselben Optionen ab. */
+  private checkUnique(productId: string) {
+    const keys = this.variants(productId).map((entry) => JSON.stringify(entry.selectedOptions));
+    if (new Set(keys).size < keys.length) throw new Error("Variante doppelt");
   }
 
   UpdateProduct({ mediaCount, ...input }: Any) {
@@ -180,8 +232,9 @@ class FakeShop {
     Object.assign(target.inventoryItem, item);
   }
 
-  UpdateVariants({ variants }: Any) {
+  UpdateVariants({ productId, variants }: Any) {
     for (const input of variants) this.applyVariant(this.variant(input.id), input);
+    this.checkUnique(productId);
     return { result: { userErrors: [] } };
   }
 
@@ -197,6 +250,7 @@ class FakeShop {
       if (entry.selectedOptions.some(({ value }) => !value)) throw new Error("Optionswert fehlt");
       return entry;
     });
+    this.checkUnique(productId);
     return { result: { productVariants: created, userErrors: [] } };
   }
 
@@ -525,21 +579,150 @@ test("inzwischen geänderter Bestand wird nicht überschrieben", async () => {
   await expect(writePlan(products[0]!.plan!)).rejects.toThrow("Stale");
 });
 
-test("Löschen und Ersetzen wird nie geschrieben", () => {
-  const image = { ID, "Image Src": "https://cdn/1.png" };
-  const rows: Record<string, Cell>[] = [
-    { ID, Command: "DELETE" },
-    { ID, Command: "REPLACE", Title: "x" },
-    { ...image, "Image Command": "DELETE" },
-    { ...image, "Image Command": "REPLACE" },
-    { ID, "Variant ID": "1", "Variant Command": "DELETE" },
-    { ID, "Variant ID": "1", "Variant Command": "REPLACE" },
-  ];
-  for (const row of rows) {
-    const [result] = previewOf([row]).products;
-    expect(result!.plan).toBeNull();
-    expect(result!.warnings.join()).toContain("not possible yet");
-  }
+/** Produkt ohne Auswahl: eine einzige Standardvariante */
+function withoutOptions() {
+  const [only] = fake.variants(product.id);
+  only!.selectedOptions = [{ name: "Title", value: "Default Title" }];
+  fake.data.variantsByProduct.set(product.id, [only!]);
+  return only!;
+}
+
+const optionsOf = (id = product.id) =>
+  fake
+    .variants(id)
+    .map(({ selectedOptions }) =>
+      selectedOptions.map(({ name, value }) => `${name}=${value}`).join(","),
+    );
+
+test("benennt eine Option um", async () => {
+  const calls = await importRows(
+    { ID, "Option1 Name": "Gebindegröße", "Option1 Value": "1 kg" },
+    { ID, "Option1 Name": "Gebindegröße", "Option1 Value": "2 kg" },
+  );
+  expect(calls).toEqual(["ProductOptions", "RenameOption"]);
+  expect(optionsOf()).toEqual(["Gebindegröße=1 kg", "Gebindegröße=2 kg"]);
+});
+
+test("legt Optionen für ein Produkt ohne Auswahl an, die Standardvariante bleibt erhalten", async () => {
+  const { id } = withoutOptions();
+  const row = (value: string, price: number) => ({
+    ID,
+    "Variant ID": "999",
+    "Option1 Name": "Gebindegröße",
+    "Option1 Value": value,
+    "Variant Price": price,
+  });
+  await importRows(row("1 kg", 3), row("5 kg", 9), row("25 kg", 30));
+  expect(optionsOf()).toEqual(["Gebindegröße=1 kg", "Gebindegröße=5 kg", "Gebindegröße=25 kg"]);
+  expect(fake.variants(product.id)[0]).toMatchObject({ id, price: "3" });
+});
+
+test("die Standardvariante bekommt die Zeile mit ihrer Artikelnummer", async () => {
+  const { id } = withoutOptions();
+  const row = (value: string, sku: string) => ({
+    ID,
+    "Option1 Name": "Größe",
+    "Option1 Value": value,
+    "Variant SKU": sku,
+  });
+  await importRows(row("5 kg", "neu"), row("1 kg", "001"));
+  expect(fake.variant(id).selectedOptions).toEqual([{ name: "Größe", value: "1 kg" }]);
+});
+
+test("ergänzt eine zweite Option", async () => {
+  const row = (size: string, color: string) => ({
+    ID,
+    "Option1 Name": "Größe",
+    "Option1 Value": size,
+    "Option2 Name": "Farbe",
+    "Option2 Value": color,
+  });
+  const rows = [row("1 kg", "rot"), row("1 kg", "blau"), row("2 kg", "rot")];
+  expect(previewOf(rows.slice(0, 1)).products[0]!.errors.join()).toContain("all variants");
+  await importRows(...rows);
+  expect(optionsOf().sort()).toEqual([
+    "Größe=1 kg,Farbe=blau",
+    "Größe=1 kg,Farbe=rot",
+    "Größe=2 kg,Farbe=rot",
+  ]);
+});
+
+test("löscht ein Produkt, Varianten und Bilder", async () => {
+  await importRows({ ID, "Variant ID": "1", "Variant Command": "DELETE" });
+  expect(optionsOf()).toEqual(["Größe=2 kg"]);
+  await importRows({ ID, "Image Src": "https://cdn/2.png", "Image Command": "DELETE" });
+  await importRows({ ID, "Image Src": "https://cdn/3.png", "Image Command": "REPLACE" });
+  expect(fake.product(product.id).media!.nodes.map(({ image }) => image!.url)).toEqual([
+    "https://cdn/3.png",
+  ]);
+  await importRows({ ID, Command: "DELETE" });
+  expect(fake.data.products).toEqual([]);
+});
+
+test("ersetzt alle Varianten, auch wenn keine alte übrig bleibt", async () => {
+  await importRows({
+    ID,
+    "Variant Command": "REPLACE",
+    "Option1 Name": "Größe",
+    "Option1 Value": "7 kg",
+    "Variant Price": 5,
+  });
+  expect(optionsOf()).toEqual(["Größe=7 kg"]);
+});
+
+test("löscht nie die letzte Variante und rät beim Löschen nicht", () => {
+  const remove = (id: string) => ({ ID, "Variant ID": id, "Variant Command": "DELETE" });
+  const all = previewOf([remove("1"), remove("2")]).products[0]!;
+  expect(all.errors.join()).toContain("at least one variant");
+  withoutOptions();
+  const unknown = previewOf([remove("999")]).products[0]!;
+  expect(unknown.action).toBe("error");
+});
+
+const replaceRow = {
+  ID,
+  Command: "REPLACE",
+  Title: "Ganz neu",
+  "Variant ID": "1",
+  "Option1 Name": "Farbe",
+  "Option1 Value": "rot",
+  "Variant Price": 5,
+  "Image Src": "https://cdn/1.png",
+};
+
+test("ersetzt ein Produkt: erst neu anlegen, dann das alte löschen", async () => {
+  const [result] = previewOf([replaceRow]).products;
+  expect(result).toMatchObject({ action: "replace", errors: [] });
+  await writePlan(result!.plan!);
+  const names = fake.calls.map(({ name }) => name);
+  expect(names.indexOf("DeleteProduct")).toBeGreaterThan(names.indexOf("MediaStatus"));
+  expect(names.indexOf("MediaStatus")).toBeGreaterThan(names.indexOf("CreateProduct"));
+  expect(fake.data.products).toHaveLength(1);
+  const [created] = fake.data.products;
+  expect(created).toMatchObject({ handle: "moertel", title: "Ganz neu", tags: [] });
+  expect(created!.id).not.toBe(product.id);
+  expect(optionsOf(created!.id)).toEqual(["Farbe=rot"]);
+  const adjust = { ...replaceRow, "Inventory Available Adjust: Lager": 2 };
+  fake = new FakeShop();
+  expect(previewOf([adjust]).products[0]!.errors.join()).toContain("Adjust");
+});
+
+test("misslingt das Ersetzen, bleibt das alte Produkt stehen", async () => {
+  const { plan } = previewOf([replaceRow]).products[0]!;
+  fake.UpdateVariants = () => ({ result: { userErrors: [{ message: "Nein" }] } }) as Any;
+  await expect(writePlan(plan!)).rejects.toThrow("Nein");
+  expect(fake.data.products.map(({ id }) => id)).toEqual([product.id]);
+});
+
+test("reißt beim Löschen des alten Produkts die Verbindung ab, bleibt das neue", async () => {
+  const { plan } = previewOf([replaceRow]).products[0]!;
+  const remove = fake.DeleteProduct.bind(fake);
+  fake.DeleteProduct = (variables: Any) => {
+    remove(variables);
+    throw new Error("Verbindung weg");
+  };
+  await writePlan(plan!);
+  expect(fake.data.products).toMatchObject([{ title: "Ganz neu", handle: "moertel" }]);
 });
 
 test("Unvollständige Angaben fallen schon in der Vorschau auf", () => {

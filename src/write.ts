@@ -256,6 +256,64 @@ async function writePublications(id: string, { publish, unpublish }: ProductPlan
   }
 }
 
+const deleteProduct = (id: string) =>
+  run(
+    `mutation DeleteProduct($input: ProductDeleteInput!) {
+      result: productDelete(input: $input) { userErrors { field message } }
+    }`,
+    { input: { id } },
+  );
+
+async function writeOptions(
+  productId: string,
+  { rename, create }: ProductPlan["options"],
+): Promise<void> {
+  if (rename.length) {
+    const { product } = await adminQuery<{ product: { options: { id: string; name: string }[] } }>(
+      "query ProductOptions($id: ID!) { product(id: $id) { options { id name } } }",
+      { id: productId },
+    );
+    for (const { from, to } of rename) {
+      const option = product.options.find(({ name }) => name === from);
+      if (!option) throw new Error(t().import.optionGone(from));
+      await run(
+        `mutation RenameOption($productId: ID!, $option: OptionUpdateInput!) {
+          result: productOptionUpdate(productId: $productId, option: $option) {
+            userErrors { field message }
+          }
+        }`,
+        { productId, option: { id: option.id, name: to } },
+      );
+    }
+  }
+  if (create.length) {
+    await run(
+      `mutation CreateOptions($productId: ID!, $options: [OptionCreateInput!]!) {
+        result: productOptionsCreate(
+          productId: $productId, options: $options, variantStrategy: LEAVE_AS_IS
+        ) { userErrors { field message } }
+      }`,
+      {
+        productId,
+        options: create.map(({ name, value }) => ({ name, values: [{ name: value }] })),
+      },
+    );
+  }
+}
+
+async function deleteVariants(productId: string, ids: string[]): Promise<void> {
+  for (const variantsIds of chunks(ids, VARIANTS_PER_CALL)) {
+    await run(
+      `mutation DeleteVariants($productId: ID!, $variantsIds: [ID!]!) {
+        result: productVariantsBulkDelete(productId: $productId, variantsIds: $variantsIds) {
+          userErrors { field message }
+        }
+      }`,
+      { productId, variantsIds },
+    );
+  }
+}
+
 /** Schreibt ein Produkt. Bricht beim ersten Fehler ab; bis dahin Geschriebenes bleibt. */
 export async function writePlan(original: ProductPlan): Promise<void> {
   // Neue IDs werden unterwegs eingetragen, die Vorschau soll davon nichts merken.
@@ -263,12 +321,68 @@ export async function writePlan(original: ProductPlan): Promise<void> {
     ...original,
     variants: original.variants.map((variant) => ({ ...variant })),
   };
+  if (plan.deleteProduct) await deleteProduct(plan.deleteProduct);
+  else if (plan.replaces) await replaceProduct(plan, plan.replaces);
+  else {
+    await writeContent(plan);
+    await writePublications(plan.productId!, plan);
+  }
+}
+
+/**
+ * Legt erst das neue Produkt vollständig an und löscht dann das alte. Geht beim
+ * Anlegen etwas schief, bleibt so das alte unverändert stehen.
+ */
+async function replaceProduct(
+  plan: ProductPlan,
+  { id: oldId, handle }: { id: string; handle: string },
+): Promise<void> {
+  // Den Handle belegt bis zum Löschen noch das alte Produkt.
+  plan.input = { ...plan.input, handle: `${handle}-${crypto.randomUUID().slice(0, 8)}` };
+  try {
+    const mediaIds = await writeContent(plan);
+    // Die Bilder kommen oft vom alten Produkt, sie müssen vor dem Löschen kopiert sein.
+    if (mediaIds.length) await waitForMedia(mediaIds);
+  } catch (error) {
+    await discardCopy(plan, error);
+  }
+  try {
+    await deleteProduct(oldId);
+  } catch (error) {
+    // Bei abgerissener Verbindung kann das alte Produkt trotzdem gelöscht sein. Das neue
+    // darf nur weg, wenn es das alte sicher noch gibt; schlägt die Frage fehl, bleiben beide.
+    const { product } = await adminQuery<{ product: { id: string } | null }>(
+      "query ProductExists($id: ID!) { product(id: $id) { id } }",
+      { id: oldId },
+    );
+    if (product) await discardCopy(plan, error);
+  }
+  await writeProduct({ ...plan, input: { handle }, newImages: [] }, []);
+  await writePublications(plan.productId!, plan);
+}
+
+/** Räumt ein halb angelegtes Produkt wieder weg und meldet den Fehler, der dazu führte. */
+async function discardCopy({ productId, input }: ProductPlan, error: unknown): Promise<never> {
+  if (productId) {
+    try {
+      await deleteProduct(productId);
+    } catch {
+      const reason = error instanceof Error ? error.message : String(error);
+      throw new Error(`${reason}. ${t().import.copyLeft(String(input.handle))}`);
+    }
+  }
+  throw error;
+}
+
+/** Schreibt alles außer den Vertriebskanälen und trägt die ID eines neuen Produkts ein. */
+async function writeContent(plan: ProductPlan): Promise<string[]> {
   const options = productOptions(plan.variants);
-  let productId = plan.productId;
+  const isNew = !plan.productId;
   const mediaIds = new Map<string, string>();
-  const needsProduct = !productId || Object.keys(plan.input).length || plan.newImages.length;
+  const needsProduct = isNew || Object.keys(plan.input).length || plan.newImages.length;
   if (needsProduct) {
     const product = await writeProduct(plan, options);
+    plan.productId = product.id;
     // Die neuen Bilder hängt Shopify hinten an, in der übergebenen Reihenfolge.
     const added = plan.newImages.length ? product.media.nodes.slice(-plan.newImages.length) : [];
     plan.newImages.forEach(({ originalSource }, index) => {
@@ -276,14 +390,13 @@ export async function writePlan(original: ProductPlan): Promise<void> {
     });
     const [standard] = product.variants.nodes;
     // Ohne Optionen hat ein neues Produkt schon seine einzige Variante.
-    if (!productId && !options.length && plan.variants[0] && standard) {
+    if (isNew && !options.length && plan.variants[0] && standard) {
       plan.variants[0].id = standard.id;
       plan.variants[0].inventoryItemId = standard.inventoryItem.id;
     }
-    if (!productId && options.length) await replaceStandardVariant(product, plan.variants);
-    productId = product.id;
+    if (isNew && options.length) await replaceStandardVariant(product, plan.variants);
   }
-  const id = productId!;
+  const id = plan.productId!;
   const imageId = (image: ImageRef) => {
     const found = "id" in image ? image.id : mediaIds.get(image.source);
     if (!found) throw new Error(t().import.imageFailed);
@@ -294,13 +407,26 @@ export async function writePlan(original: ProductPlan): Promise<void> {
     image && "source" in image ? [imageId(image)] : [],
   );
   if (needed.length) await waitForMedia([...new Set(needed)]);
+  await writeOptions(id, plan.options);
+  if (!plan.deleteVariantsLast) await deleteVariants(id, plan.deleteVariants);
   await writeVariants(id, plan.variants, imageId);
+  if (plan.deleteVariantsLast) await deleteVariants(id, plan.deleteVariants);
   await writeMetafields([
     [id, plan.metafields],
     ...plan.variants.map((variant): [string, MetafieldPlan[]] => [variant.id!, variant.metafields]),
   ]);
   for (const { inventoryItemId, stock } of plan.variants) {
     if (stock.length) await writeStock(inventoryItemId!, stock);
+  }
+  if (plan.deleteImages.length) {
+    await run(
+      `mutation DeleteImages($productId: ID!, $mediaIds: [ID!]!) {
+        result: productDeleteMedia(productId: $productId, mediaIds: $mediaIds) {
+          mediaUserErrors { field message }
+        }
+      }`,
+      { productId: id, mediaIds: plan.deleteImages },
+    );
   }
   if (plan.altTexts.length) {
     await run(
@@ -330,7 +456,7 @@ export async function writePlan(original: ProductPlan): Promise<void> {
   const positions = plan.variants
     .filter(({ position }) => position !== null)
     .map((variant) => ({ id: variant.id, position: variant.position }));
-  if (positions.length > 1 || (positions.length && plan.productId)) {
+  if (positions.length > 1 || (positions.length && !isNew)) {
     await run(
       `mutation SortVariants($productId: ID!, $positions: [ProductVariantPositionInput!]!) {
         result: productVariantsBulkReorder(productId: $productId, positions: $positions) {
@@ -340,7 +466,7 @@ export async function writePlan(original: ProductPlan): Promise<void> {
       { productId: id, positions },
     );
   }
-  await writePublications(id, plan);
+  return [...mediaIds.values()];
 }
 
 /**

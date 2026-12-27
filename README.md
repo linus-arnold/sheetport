@@ -27,9 +27,12 @@ und zeigt, was nicht geklappt hat.
   funktionieren also weiter.
 - Fehlt eine Spalte in der Datei, bleibt das Feld im Shop unverändert. Eine leere
   Zelle leert das Feld, außer bei Pflichtangaben wie Titel, Preis und Bestand.
-- Löschen und Ersetzen (`DELETE`, `REPLACE` für Produkte, Varianten und Bilder)
-  sowie Katalogpreise lassen sich noch nicht importieren. Die Vorschau weist
-  darauf hin.
+- Es gelten die Befehle aus Matrixify, zum Beispiel `MERGE`, `UPDATE`, `REPLACE`
+  und `DELETE`. Ohne Befehl gilt `MERGE`.
+- `REPLACE` bei Produkten löscht das Produkt und legt es aus der Datei neu an. Was
+  nicht in der Datei steht, geht dabei verloren. Bevor etwas gelöscht wird, fragt
+  Sheetport noch einmal extra nach.
+- Katalogpreise lassen sich noch nicht importieren. Die Vorschau weist darauf hin.
 
 Der Import ist neu und bisher nur mit nachgestellten Shopdaten getestet. Probiere
 ihn zuerst mit einem einzelnen Produkt aus.

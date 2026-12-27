@@ -414,6 +414,27 @@
   margin: 0 0 20px;
 }
 
+.danger {
+  margin-bottom: 20px;
+  padding: 12px;
+  border-radius: 8px;
+  background: #fee9e8;
+  color: #8e1f0b;
+}
+
+.danger ul {
+  margin: 4px 0 12px;
+  padding-left: 20px;
+}
+
+.danger label {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  font-weight: 600;
+  cursor: pointer;
+}
+
 .dialog-buttons {
   display: flex;
   justify-content: flex-end;
@@ -454,6 +475,14 @@
 .primary-button:focus-visible {
   outline: 2px solid #005bd3;
   outline-offset: 2px;
+}
+
+.danger-button {
+  background: #c5280c;
+}
+
+.danger-button:hover {
+  background: #a3200a;
 }
 
 .primary-button:disabled {
