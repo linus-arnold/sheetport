@@ -59,8 +59,9 @@ Du brauchst einen Shopify-Shop, einen GitHub-Account und Node.js 24.
    npx @shopify/cli app deploy
    ```
 
-6. Im Shopify Dev Dashboard bei der App die benutzerdefinierte Verteilung wählen
-   und die App im Shop installieren. Sie steht dann im Admin unter **Apps**.
+6. Im Shopify Dev Dashboard die App öffnen und unter **Installs** im Shop
+   installieren. Sie steht dann im Admin unter **Apps**. Gehört die App zu einem
+   Partner-Konto, gibt es stattdessen unter **Distribution** einen Installationslink.
 
 Wer nur exportieren möchte, lässt bei `scopes` alle Einträge mit `write_` weg. Der
 Import-Knopf bleibt dann gesperrt.
