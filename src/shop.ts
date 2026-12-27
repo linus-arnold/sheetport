@@ -12,6 +12,7 @@ export interface Catalog extends Named {
 }
 
 export interface MetafieldDefinition {
+  id: string;
   namespace: string;
   key: string;
   name: string;
@@ -35,13 +36,19 @@ export interface Shop {
   name: string;
   url: string;
   timeZone: string;
+  /** Währung des Shops, z. B. `EUR` */
+  currency: string;
   channels: Named[];
   catalogs: Catalog[];
   locations: Location[];
   productMetafields: MetafieldDefinition[];
   variantMetafields: MetafieldDefinition[];
+  collectionMetafields: MetafieldDefinition[];
   productCount: number;
   variantCount: number;
+  collectionCount: number;
+  /** Kennung von Sheetport in Shopify; sie steht an allem, was Sheetport angelegt hat. */
+  appId: string | null;
   /** Ob der Shop der App das Schreiben erlaubt hat */
   canWrite: boolean;
   /** Bereiche, die nicht geladen werden konnten, mit Begründung. */
@@ -94,11 +101,16 @@ async function loadCatalogs(): Promise<Catalog[]> {
 
 async function loadDefinitions(ownerType: string): Promise<MetafieldDefinition[]> {
   const definitions = await loadList<{
+    id: string;
     namespace: string;
     key: string;
     name: string;
     type: { name: string };
-  }>("metafieldDefinitions", `, ownerType: ${ownerType}`, "{ namespace key name type { name } }");
+  }>(
+    "metafieldDefinitions",
+    `, ownerType: ${ownerType}`,
+    "{ id namespace key name type { name } }",
+  );
   return definitions.map((definition) => ({ ...definition, type: definition.type.name }));
 }
 
@@ -119,16 +131,20 @@ export async function loadCollections(): Promise<Collection[]> {
 
 const WRITE_SCOPES = ["write_products", "write_inventory", "write_publications"];
 
-async function hasWriteAccess(): Promise<boolean> {
+/** Kennung von Sheetport selbst und ob es schreiben darf */
+async function loadInstallation(): Promise<{ appId: string | null; canWrite: boolean }> {
   try {
     const { currentAppInstallation } = await adminQuery<{
-      currentAppInstallation: { accessScopes: { handle: string }[] } | null;
-    }>("{ currentAppInstallation { accessScopes { handle } } }");
+      currentAppInstallation: { app: { id: string }; accessScopes: { handle: string }[] } | null;
+    }>("{ currentAppInstallation { app { id } accessScopes { handle } } }");
     const granted = currentAppInstallation?.accessScopes.map(({ handle }) => handle) ?? [];
-    return WRITE_SCOPES.every((scope) => granted.includes(scope));
+    return {
+      appId: currentAppInstallation?.app?.id ?? null,
+      canWrite: WRITE_SCOPES.every((scope) => granted.includes(scope)),
+    };
   } catch {
     // Ohne Auskunft gilt: nur lesen.
-    return false;
+    return { appId: null, canWrite: false };
   }
 }
 
@@ -145,41 +161,59 @@ export async function loadShop(): Promise<Shop> {
     }
   };
 
-  const [info, canWrite, channels, catalogs, locations, productMetafields, variantMetafields] =
-    await Promise.all([
-      adminQuery<{
-        shop: { id: string; name: string; ianaTimezone: string; primaryDomain: { url: string } };
-        productsCount: { count: number } | null;
-        productVariantsCount: { count: number } | null;
-      }>(`{
-        shop { id name ianaTimezone primaryDomain { url } }
+  const [
+    info,
+    { appId, canWrite },
+    channels,
+    catalogs,
+    locations,
+    productMetafields,
+    variantMetafields,
+    collectionMetafields,
+  ] = await Promise.all([
+    adminQuery<{
+      shop: {
+        id: string;
+        name: string;
+        ianaTimezone: string;
+        currencyCode: string;
+        primaryDomain: { url: string };
+      };
+      productsCount: { count: number } | null;
+      productVariantsCount: { count: number } | null;
+      collectionsCount: { count: number } | null;
+    }>(`{
+        shop { id name ianaTimezone currencyCode primaryDomain { url } }
         productsCount(limit: null) { count }
         productVariantsCount(limit: null) { count }
+        collectionsCount(limit: null) { count }
       }`),
-      hasWriteAccess(),
-      optional("channels", loadList<Named>("publications", "", "{ id name }")),
-      optional("catalogs", loadCatalogs()),
-      optional(
-        "locations",
-        loadList<Location>("locations", "", "{ id name isFulfillmentService }"),
-      ),
-      optional("metafields", loadDefinitions("PRODUCT")),
-      optional("variantMetafields", loadDefinitions("PRODUCTVARIANT")),
-    ]);
+    loadInstallation(),
+    optional("channels", loadList<Named>("publications", "", "{ id name }")),
+    optional("catalogs", loadCatalogs()),
+    optional("locations", loadList<Location>("locations", "", "{ id name isFulfillmentService }")),
+    optional("metafields", loadDefinitions("PRODUCT")),
+    optional("variantMetafields", loadDefinitions("PRODUCTVARIANT")),
+    optional("collectionMetafields", loadDefinitions("COLLECTION")),
+  ]);
 
   return {
     id: info.shop.id,
     name: info.shop.name,
     url: info.shop.primaryDomain.url,
     timeZone: info.shop.ianaTimezone,
+    currency: info.shop.currencyCode,
     productCount: info.productsCount?.count ?? 0,
     variantCount: info.productVariantsCount?.count ?? 0,
+    collectionCount: info.collectionsCount?.count ?? 0,
+    appId,
     canWrite,
     channels,
     catalogs,
     locations,
     productMetafields,
     variantMetafields,
+    collectionMetafields,
     problems,
   };
 }

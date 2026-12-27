@@ -1,7 +1,16 @@
 export type Language = "en" | "de";
 
+/** Bereiche, die sich exportieren und importieren lassen */
+export type AreaKey = "products" | "collections";
+
 /** Was ein Import endgültig löscht */
 export interface Deletions {
+  collections: number;
+  replacedCollections: number;
+  /** Bedingungen von Kollektionen */
+  conditions: number;
+  /** Produkte, die aus Kollektionen herausfallen */
+  removedProducts: number;
   products: number;
   replaced: number;
   variants: number;
@@ -14,8 +23,8 @@ const en = {
   openInShopify: "Sheetport runs inside the Shopify admin. You will find it there under “Apps”.",
   noConnection: "Could not connect to the shop",
   missingAreas: "Some areas could not be loaded, their columns are missing",
-  shopSize: (products: number, variants: number) =>
-    `${products.toLocaleString("en")} products, ${variants.toLocaleString("en")} variants`,
+  shopSize: (products: number, variants: number, collections: number) =>
+    `${products.toLocaleString("en")} products, ${variants.toLocaleString("en")} variants, ${collections.toLocaleString("en")} ${collections === 1 ? "collection" : "collections"}`,
   language: "Language",
   exportProducts: "Export products",
   selectAll: "Select all",
@@ -45,6 +54,116 @@ const en = {
   textTooLong: (header: string) =>
     `A text in the column “${header}” is longer than an Excel cell allows. Please export as CSV or without this column.`,
   tooManyRows: "That is more rows than Excel allows. Please export as CSV.",
+  areaNames: { products: "Products", collections: "Collections" },
+  areaLabel: "Area",
+  collectionTexts: {
+    exportTitle: "Export collections",
+    exportSummary: (collections: number, rows: number, seconds: number) =>
+      `${collections.toLocaleString("en")} collections in ${rows.toLocaleString("en")} rows, ${seconds} s`,
+    none: "The shop has no collections",
+    noMatch: "No collection matches the filters",
+    import: {
+      title: "Import collections",
+      importing: (done: number, total: number) => `Importing collection ${done} of ${total} …`,
+      confirm: (count: number) =>
+        count === 1
+          ? "Really change 1 collection?"
+          : `Really change ${count.toLocaleString("en")} collections?`,
+      willDelete: "This collection will be deleted permanently. Its products stay in the shop.",
+      stillThere: "The collection still exists",
+      partlySaved: "Some of the changes to this collection may already be saved",
+      pending: (count: number) =>
+        count === 1
+          ? "1 collection will be changed"
+          : `${count.toLocaleString("en")} collections will be changed`,
+      fileSummary: (rows: number, count: number) =>
+        `${rows.toLocaleString("en")} ${rows === 1 ? "row" : "rows"}, ${count.toLocaleString("en")} ${count === 1 ? "collection" : "collections"}`,
+      noIdentityColumn: "The file has no column that identifies collections: ID, Handle or Title.",
+      idNotFound: (id: string) => `There is no collection with ID ${id} in the shop`,
+      rowsApart: (row: number) =>
+        `Row ${row} belongs to this collection but is separated from its other rows`,
+      alreadyExists: "Already exists, NEW only creates new collections",
+      productNotFound: (command: string) =>
+        `Not in the shop, ${command} needs an existing collection`,
+      titleMissing: "A new collection needs a title",
+      replaceWarning:
+        "The collection is deleted and created again. Everything that is not in the file is lost, and its ID changes. Menus that link to it may need to be set again.",
+    },
+  },
+  conditions: {
+    and: "and",
+    or: "or",
+    fields: {
+      Tag: "Tag",
+      Title: "Title",
+      Type: "Type",
+      Vendor: "Vendor",
+      Status: "Status",
+      Category: "Category",
+      "Category with Subcategories": "Category with subcategories",
+      "Variant title": "Variant title",
+      Price: "Price",
+      "Compare at price": "Compare at price",
+      "Inventory stock": "Inventory",
+      Weight: "Weight",
+      Collection: "Collection",
+    },
+    relations: {
+      EQUALS: "is",
+      NOT_EQUALS: "is not",
+      CONTAINS: "contains",
+      DOES_NOT_CONTAIN: "does not contain",
+      STARTS_WITH: "starts with",
+      ENDS_WITH: "ends with",
+      GREATER_THAN: "greater than",
+      LESS_THAN: "less than",
+      IS_SET: "is not empty",
+      IS_NOT_SET: "is empty",
+      TAGGED_WITH: "is",
+      NOT_TAGGED_WITH: "is not",
+      INCLUDES: "contains",
+    },
+    sides: { include: "Products must match", exclude: "Excluded if matching" },
+    matches: { ALL: "all conditions", ANY: "any condition" },
+    unknownField: (name: string) => `“${name}” is not a condition Sheetport knows`,
+    notExcludable: (name: string) => `Shopify cannot exclude products by “${name}”`,
+    unknownRelation: (field: string, relation: string, allowed: string) =>
+      `“${relation}” does not work for “${field}”. Allowed: ${allowed}`,
+    valueMissing: (field: string) => `The condition on “${field}” has no value`,
+    fieldMissing: (row: number) =>
+      `Row ${row}: “Condition: Value” is filled, but not “Condition: Field”`,
+    badValue: (field: string, value: string) => `“${value}” is not valid for “${field}”`,
+    categoryById: (value: string) =>
+      `“${value}” is not a category ID. Please use the ID, for example aa-1.`,
+    matchMissing: (field: string) =>
+      `“${field}” has several values, so “Condition: Match” needs AND or OR`,
+    matchFixed: (relation: string, allowed: string) =>
+      `With “${relation}”, Shopify only allows ${allowed} in “Condition: Match”`,
+    tooShort: (value: string, relation: string, min: number) =>
+      `“${value}” is too short, “${relation}” needs at least ${min} characters`,
+    mixedExclusion:
+      "Shopify does not allow a source to exclude collections together with anything else. Please put the collections into their own source with a different “Source: Title”.",
+    matchConflict: "“Inclusion: Match” has two different values for the same source",
+    notCreatable: (field: string) => `Sheetport cannot create the condition “${field}”`,
+    conditionNotFound: (text: string) => `Condition not found, so it cannot be deleted: ${text}`,
+    conditionStays: (text: string) =>
+      `This condition stays as well: ${text}. To remove it, set “Source: Command” to REPLACE.`,
+    lockedSource: (title: string) =>
+      `“${title}” is managed by an app, Sheetport leaves this source unchanged`,
+    sourceTypeFixed: (title: string) => `The type of the source “${title}” cannot be changed`,
+    sourceNotFound: (name: string) => `The source “${name}” does not exist`,
+    emptySource: (title: string) =>
+      `The source “${title}” has no conditions or products and is skipped`,
+    onlyCollections: (row: number) =>
+      `Row ${row}: A source of type Collections only takes “Manual Selection” with collections`,
+    productNotFound: (name: string) => `The product “${name}” does not exist and is skipped`,
+    variantNotFound: (name: string) => `The variant “${name}” does not exist and is skipped`,
+    positionsIgnored: "Positions only count if “Sort Order” is Manual",
+    notInCollection: (names: string) => `Not in this collection, so not sorted: ${names}`,
+    jobSlow: "Shopify is still working on this collection. Please check it again in a few minutes.",
+    oldFormat:
+      "This file uses an old Matrixify format for collections. Please export it again, either here or with Matrixify's “Collections” sheet.",
+  },
   presets: {
     title: "Preset",
     choose: "Choose a preset",
@@ -112,8 +231,25 @@ const en = {
         : `Really change ${count.toLocaleString("en")} products?`,
     confirmText: "The values from the file are written to your shop. This cannot be undone.",
     cancel: "Cancel",
-    deletes: ({ products, replaced, variants, images }: Deletions) =>
+    deletes: ({
+      collections,
+      replacedCollections,
+      conditions,
+      removedProducts,
+      products,
+      replaced,
+      variants,
+      images,
+    }: Deletions) =>
       [
+        collections &&
+          `${collections.toLocaleString("en")} ${collections === 1 ? "collection" : "collections"}`,
+        replacedCollections &&
+          `${replacedCollections.toLocaleString("en")} ${replacedCollections === 1 ? "collection" : "collections"} (created again from the file)`,
+        conditions &&
+          `${conditions.toLocaleString("en")} ${conditions === 1 ? "collection condition" : "collection conditions"}`,
+        removedProducts &&
+          `${removedProducts.toLocaleString("en")} ${removedProducts === 1 ? "assignment" : "assignments"} to a collection (the products themselves stay)`,
         products && `${products.toLocaleString("en")} ${products === 1 ? "product" : "products"}`,
         replaced &&
           `${replaced.toLocaleString("en")} ${replaced === 1 ? "product" : "products"} (created again from the file)`,
@@ -156,7 +292,7 @@ const en = {
     loadingShop: "Loading current data from Shopify …",
     failed: "The file could not be checked",
     fileSummary: (rows: number, products: number) =>
-      `${rows.toLocaleString("en")} rows, ${products.toLocaleString("en")} products`,
+      `${rows.toLocaleString("en")} ${rows === 1 ? "row" : "rows"}, ${products.toLocaleString("en")} ${products === 1 ? "product" : "products"}`,
     all: "All",
     actions: {
       error: "Error",
@@ -180,11 +316,19 @@ const en = {
     empty: "empty",
     variant: "Variant",
     image: "Image",
+    source: "Source",
+    condition: "Condition",
+    exclusion: "Excluded",
+    selection: "Product",
+    excludedProduct: "Excluded product",
+    collection: "Collection",
+    conditions: (count: number) => (count === 1 ? "1 condition" : `${count} conditions`),
+    selections: (count: number) => (count === 1 ? "1 product" : `${count} products`),
     onlyVariant: "Only variant",
     more: (count: number) => `Show ${count} more`,
     nothingHere: "No changes",
     unreadable: "The file cannot be read. Please save it as .xlsx or .csv.",
-    noProductSheet: "The file has several sheets, but none is called “Products”.",
+    noProductSheet: "The file has several sheets, but none is called “Products” or “Collections”.",
     emptyFile: "The file contains no rows.",
     columnWithoutName: (number: number) => `Column ${number} contains values but has no name.`,
     duplicateColumn: (header: string) => `The column “${header}” appears twice.`,
@@ -259,6 +403,7 @@ const en = {
     locations: "Locations",
     metafields: "Metafields",
     variantMetafields: "Variant metafields",
+    collectionMetafields: "Collection metafields",
   },
   groups: {
     basic: "Basic columns",
@@ -277,6 +422,9 @@ const en = {
     unitPrice: "Unit price",
     metafields: "Metafields",
     variantMetafields: "Variant metafields",
+    image: "Image",
+    sources: "Conditions and products",
+    sorting: "Product order",
   },
 };
 
@@ -289,8 +437,8 @@ const de: Messages = {
   openInShopify: "Sheetport läuft im Shopify-Admin. Dort findest du es unter „Apps“.",
   noConnection: "Keine Verbindung zum Shop",
   missingAreas: "Einige Bereiche konnten nicht geladen werden, ihre Spalten fehlen",
-  shopSize: (products, variants) =>
-    `${products.toLocaleString("de")} Produkte, ${variants.toLocaleString("de")} Varianten`,
+  shopSize: (products, variants, collections) =>
+    `${products.toLocaleString("de")} Produkte, ${variants.toLocaleString("de")} Varianten, ${collections.toLocaleString("de")} ${collections === 1 ? "Kollektion" : "Kollektionen"}`,
   language: "Sprache",
   exportProducts: "Produkte exportieren",
   selectAll: "Alle auswählen",
@@ -320,6 +468,120 @@ const de: Messages = {
   textTooLong: (header) =>
     `Ein Text in der Spalte „${header}“ ist länger, als eine Excel-Zelle erlaubt. Bitte exportiere als CSV oder ohne diese Spalte.`,
   tooManyRows: "Das sind mehr Zeilen, als Excel erlaubt. Bitte exportiere als CSV.",
+  areaNames: { products: "Produkte", collections: "Kollektionen" },
+  areaLabel: "Bereich",
+  collectionTexts: {
+    exportTitle: "Kollektionen exportieren",
+    exportSummary: (collections, rows, seconds) =>
+      `${collections.toLocaleString("de")} Kollektionen in ${rows.toLocaleString("de")} Zeilen, ${seconds} s`,
+    none: "Der Shop hat keine Kollektionen",
+    noMatch: "Keine Kollektion passt zu den Filtern",
+    import: {
+      title: "Kollektionen importieren",
+      importing: (done, total) => `Kollektion ${done} von ${total} wird importiert …`,
+      confirm: (count) =>
+        count === 1
+          ? "Wirklich 1 Kollektion ändern?"
+          : `Wirklich ${count.toLocaleString("de")} Kollektionen ändern?`,
+      willDelete:
+        "Diese Kollektion wird endgültig gelöscht. Ihre Produkte bleiben im Shop erhalten.",
+      stillThere: "Die Kollektion gibt es noch",
+      partlySaved: "Ein Teil der Änderungen an dieser Kollektion kann schon gespeichert sein",
+      pending: (count) =>
+        count === 1
+          ? "1 Kollektion wird geändert"
+          : `${count.toLocaleString("de")} Kollektionen werden geändert`,
+      fileSummary: (rows, count) =>
+        `${rows.toLocaleString("de")} ${rows === 1 ? "Zeile" : "Zeilen"}, ${count.toLocaleString("de")} ${count === 1 ? "Kollektion" : "Kollektionen"}`,
+      noIdentityColumn:
+        "In der Datei fehlt eine Spalte, an der sich Kollektionen erkennen lassen: ID, Handle oder Title.",
+      idNotFound: (id) => `Im Shop gibt es keine Kollektion mit der ID ${id}`,
+      rowsApart: (row) =>
+        `Zeile ${row} gehört zu dieser Kollektion, steht aber getrennt von den anderen Zeilen`,
+      alreadyExists: "Gibt es schon, NEW legt nur neue Kollektionen an",
+      productNotFound: (command) =>
+        `Nicht im Shop gefunden, ${command} braucht eine vorhandene Kollektion`,
+      titleMissing: "Eine neue Kollektion braucht einen Titel",
+      replaceWarning:
+        "Die Kollektion wird gelöscht und neu angelegt. Alles, was nicht in der Datei steht, geht verloren, und die ID ändert sich. Menüs, die auf sie verlinken, musst du eventuell neu setzen.",
+    },
+  },
+  conditions: {
+    and: "und",
+    or: "oder",
+    fields: {
+      Tag: "Tag",
+      Title: "Titel",
+      Type: "Produkttyp",
+      Vendor: "Hersteller",
+      Status: "Status",
+      Category: "Kategorie",
+      "Category with Subcategories": "Kategorie mit Unterkategorien",
+      "Variant title": "Variantentitel",
+      Price: "Preis",
+      "Compare at price": "Vergleichspreis",
+      "Inventory stock": "Bestand",
+      Weight: "Gewicht",
+      Collection: "Kollektion",
+    },
+    relations: {
+      EQUALS: "ist",
+      NOT_EQUALS: "ist nicht",
+      CONTAINS: "enthält",
+      DOES_NOT_CONTAIN: "enthält nicht",
+      STARTS_WITH: "beginnt mit",
+      ENDS_WITH: "endet mit",
+      GREATER_THAN: "größer als",
+      LESS_THAN: "kleiner als",
+      IS_SET: "ist ausgefüllt",
+      IS_NOT_SET: "ist leer",
+      TAGGED_WITH: "ist",
+      NOT_TAGGED_WITH: "ist nicht",
+      INCLUDES: "enthält",
+    },
+    sides: { include: "Produkte müssen erfüllen", exclude: "Ausschließen bei" },
+    matches: { ALL: "alle Bedingungen", ANY: "eine der Bedingungen" },
+    unknownField: (name) => `„${name}“ ist keine Bedingung, die Sheetport kennt`,
+    notExcludable: (name) => `Nach „${name}“ kann Shopify keine Produkte ausschließen`,
+    unknownRelation: (field, relation, allowed) =>
+      `„${relation}“ geht bei „${field}“ nicht. Erlaubt sind: ${allowed}`,
+    valueMissing: (field) => `Der Bedingung für „${field}“ fehlt der Wert`,
+    fieldMissing: (row) =>
+      `Zeile ${row}: „Condition: Value“ ist ausgefüllt, aber „Condition: Field“ nicht`,
+    badValue: (field, value) => `„${value}“ ist für „${field}“ nicht gültig`,
+    categoryById: (value) =>
+      `„${value}“ ist keine Kategorie-ID. Bitte trage die ID ein, zum Beispiel aa-1.`,
+    matchMissing: (field) =>
+      `„${field}“ hat mehrere Werte, darum braucht „Condition: Match“ ein AND oder OR`,
+    matchFixed: (relation, allowed) =>
+      `Bei „${relation}“ erlaubt Shopify in „Condition: Match“ nur ${allowed}`,
+    tooShort: (value, relation, min) =>
+      `„${value}“ ist zu kurz, „${relation}“ braucht mindestens ${min} Zeichen`,
+    mixedExclusion:
+      "Eine Quelle darf in Shopify Kollektionen nicht zusammen mit anderem ausschließen. Bitte gib den Kollektionen eine eigene Quelle mit einem anderen „Source: Title“.",
+    matchConflict: "Bei „Inclusion: Match“ stehen für dieselbe Quelle zwei verschiedene Werte",
+    notCreatable: (field) => `Die Bedingung „${field}“ kann Sheetport nicht anlegen`,
+    conditionNotFound: (text) =>
+      `Die Bedingung gibt es nicht, sie kann also nicht gelöscht werden: ${text}`,
+    conditionStays: (text) =>
+      `Diese Bedingung bleibt zusätzlich bestehen: ${text}. Soll sie weg, trage bei „Source: Command“ REPLACE ein.`,
+    lockedSource: (title) =>
+      `„${title}“ verwaltet eine App, Sheetport lässt diese Quelle unverändert`,
+    sourceTypeFixed: (title) => `Die Art der Quelle „${title}“ lässt sich nicht ändern`,
+    sourceNotFound: (name) => `Die Quelle „${name}“ gibt es nicht`,
+    emptySource: (title) =>
+      `Die Quelle „${title}“ hat keine Bedingungen oder Produkte und wird ausgelassen`,
+    onlyCollections: (row) =>
+      `Zeile ${row}: Eine Quelle der Art Collections nimmt nur „Manual Selection“ mit Kollektionen`,
+    productNotFound: (name) => `Das Produkt „${name}“ gibt es nicht, es wird ausgelassen`,
+    variantNotFound: (name) => `Die Variante „${name}“ gibt es nicht, sie wird ausgelassen`,
+    positionsIgnored: "Positionen zählen nur, wenn bei „Sort Order“ Manual steht",
+    notInCollection: (names) => `Nicht in dieser Kollektion, darum nicht einsortiert: ${names}`,
+    jobSlow:
+      "Shopify arbeitet noch an dieser Kollektion. Bitte sieh in ein paar Minuten noch einmal nach.",
+    oldFormat:
+      "Die Datei nutzt ein altes Matrixify-Format für Kollektionen. Bitte exportiere sie neu, hier oder bei Matrixify mit dem Blatt „Collections“.",
+  },
   presets: {
     title: "Vorlage",
     choose: "Vorlage wählen",
@@ -393,8 +655,25 @@ const de: Messages = {
     confirmText:
       "Die Werte aus der Datei werden in deinen Shop geschrieben. Das lässt sich nicht rückgängig machen.",
     cancel: "Abbrechen",
-    deletes: ({ products, replaced, variants, images }) =>
+    deletes: ({
+      collections,
+      replacedCollections,
+      conditions,
+      removedProducts,
+      products,
+      replaced,
+      variants,
+      images,
+    }) =>
       [
+        collections &&
+          `${collections.toLocaleString("de")} ${collections === 1 ? "Kollektion" : "Kollektionen"}`,
+        replacedCollections &&
+          `${replacedCollections.toLocaleString("de")} ${replacedCollections === 1 ? "Kollektion" : "Kollektionen"} (danach neu angelegt aus der Datei)`,
+        conditions &&
+          `${conditions.toLocaleString("de")} ${conditions === 1 ? "Bedingung" : "Bedingungen"} von Kollektionen`,
+        removedProducts &&
+          `${removedProducts.toLocaleString("de")} ${removedProducts === 1 ? "Zuordnung" : "Zuordnungen"} zu einer Kollektion (die Produkte selbst bleiben)`,
         products && `${products.toLocaleString("de")} ${products === 1 ? "Produkt" : "Produkte"}`,
         replaced &&
           `${replaced.toLocaleString("de")} ${replaced === 1 ? "Produkt" : "Produkte"} (danach neu angelegt aus der Datei)`,
@@ -437,7 +716,7 @@ const de: Messages = {
     loadingShop: "Aktueller Stand wird aus Shopify geladen …",
     failed: "Die Datei konnte nicht geprüft werden",
     fileSummary: (rows, products) =>
-      `${rows.toLocaleString("de")} Zeilen, ${products.toLocaleString("de")} Produkte`,
+      `${rows.toLocaleString("de")} ${rows === 1 ? "Zeile" : "Zeilen"}, ${products.toLocaleString("de")} ${products === 1 ? "Produkt" : "Produkte"}`,
     all: "Alle",
     actions: {
       error: "Fehler",
@@ -461,11 +740,20 @@ const de: Messages = {
     empty: "leer",
     variant: "Variante",
     image: "Bild",
+    source: "Quelle",
+    condition: "Bedingung",
+    exclusion: "Ausgeschlossen",
+    selection: "Produkt",
+    excludedProduct: "Ausgeschlossenes Produkt",
+    collection: "Kollektion",
+    conditions: (count) => (count === 1 ? "1 Bedingung" : `${count} Bedingungen`),
+    selections: (count) => (count === 1 ? "1 Produkt" : `${count} Produkte`),
     onlyVariant: "Einzige Variante",
     more: (count) => `${count} weitere anzeigen`,
     nothingHere: "Keine Änderungen",
     unreadable: "Die Datei lässt sich nicht lesen. Bitte speichere sie als .xlsx oder .csv.",
-    noProductSheet: "Die Datei hat mehrere Blätter, aber keines heißt „Products“.",
+    noProductSheet:
+      "Die Datei hat mehrere Blätter, aber keines heißt „Products“ oder „Collections“.",
     emptyFile: "Die Datei enthält keine Zeilen.",
     columnWithoutName: (number) => `Spalte ${number} enthält Werte, hat aber keinen Namen.`,
     duplicateColumn: (header) => `Die Spalte „${header}“ kommt doppelt vor.`,
@@ -537,6 +825,7 @@ const de: Messages = {
     locations: "Standorte",
     metafields: "Metafelder",
     variantMetafields: "Varianten-Metafelder",
+    collectionMetafields: "Kollektions-Metafelder",
   },
   groups: {
     basic: "Grunddaten",
@@ -555,6 +844,9 @@ const de: Messages = {
     unitPrice: "Grundpreis",
     metafields: "Metafelder",
     variantMetafields: "Metafelder der Varianten",
+    image: "Bild",
+    sources: "Bedingungen und Produkte",
+    sorting: "Reihenfolge der Produkte",
   },
 };
 
@@ -577,7 +869,24 @@ const GERMAN_COLUMNS: Record<string, string> = {
   URL: "Adresse im Shop",
   "Total Inventory Qty": "Gesamtbestand",
   "Row #": "Zeilennummer",
-  "Top Row": "Erste Zeile des Produkts",
+  "Top Row": "Erste Zeile des Eintrags",
+  "Sort Order": "Sortierung",
+  "Products Count": "Anzahl Produkte",
+  "Source: ID": "Quelle: ID",
+  "Source: Command": "Quelle: Befehl",
+  "Source: Type": "Quelle: Art",
+  "Source: Title": "Quelle: Titel",
+  "Source: Description": "Quelle: Beschreibung",
+  "Inclusion: Type": "Aufnehmen oder ausschließen",
+  "Inclusion: Match": "Alle oder eine der Bedingungen",
+  "Condition: Command": "Bedingung: Befehl",
+  "Condition: Field": "Bedingung: Feld",
+  "Condition: Relation": "Bedingung: Vergleich",
+  "Condition: Value": "Bedingung: Wert",
+  "Condition: Match": "Bedingung: UND oder ODER",
+  "Sort: Position": "Position in der Kollektion",
+  "Sort: Product ID": "Sortiertes Produkt: ID",
+  "Sort: Product Handle": "Sortiertes Produkt: Handle",
   "SEO Title": "SEO-Titel",
   "SEO Description": "SEO-Beschreibung",
   Published: "Veröffentlicht",
@@ -673,6 +982,10 @@ export const currentLanguage = (): Language => language;
 
 /** Texte in der gewählten Sprache */
 export const t = (): Messages => MESSAGES[language];
+
+/** Texte des Imports; bei Kollektionen heißt es nicht „Produkt“. */
+export const importTexts = (area: AreaKey): Messages["import"] =>
+  area === "collections" ? { ...t().import, ...t().collectionTexts.import } : t().import;
 
 export function setLanguage(next: Language): void {
   language = next;

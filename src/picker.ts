@@ -1,4 +1,4 @@
-import { type Column, type ColumnGroup, REQUIRED_HEADERS } from "./columns";
+import { type ColumnGroup, type ColumnInfo, REQUIRED_HEADERS } from "./columns";
 import { type Field, button, element } from "./dom";
 import { t } from "./i18n";
 
@@ -8,7 +8,7 @@ interface GroupView {
   badge: Field;
   title: string;
   setOpen: (open: boolean) => void;
-  columns: { column: Column; checkbox: Field; node: HTMLElement }[];
+  columns: { column: ColumnInfo; checkbox: Field; node: HTMLElement }[];
 }
 
 /** Spaltenauswahl mit aufklappbaren Gruppen und Suche. */
@@ -20,7 +20,7 @@ export class ColumnPicker {
   private readonly views: GroupView[];
 
   constructor(
-    private readonly groups: ColumnGroup[],
+    private readonly groups: ColumnGroup<ColumnInfo>[],
     private readonly onChange: (selected: number, total: number) => void,
   ) {
     this.views = groups.filter((group) => group.columns.length).map((group) => this.group(group));
@@ -42,10 +42,6 @@ export class ColumnPicker {
     );
   }
 
-  get columns(): Column[] {
-    return this.allColumns().filter((column) => this.selected.has(column.header));
-  }
-
   /** Auch Spalten, die der Shop gerade nicht hat */
   get headers(): string[] {
     return [...this.selected];
@@ -57,11 +53,11 @@ export class ColumnPicker {
     this.update();
   }
 
-  private allColumns(): Column[] {
+  private allColumns(): ColumnInfo[] {
     return this.groups.flatMap((group) => group.columns);
   }
 
-  private toggle(columns: Column[], on: boolean): void {
+  private toggle(columns: ColumnInfo[], on: boolean): void {
     for (const { header } of columns) {
       if (on || REQUIRED_HEADERS.has(header)) this.selected.add(header);
       else this.selected.delete(header);
@@ -70,7 +66,7 @@ export class ColumnPicker {
     this.onEdit();
   }
 
-  private group({ key, columns }: ColumnGroup): GroupView {
+  private group({ key, columns }: ColumnGroup<ColumnInfo>): GroupView {
     const title = t().groups[key];
     const checkbox = element("s-checkbox", { label: title });
     checkbox.addEventListener("change", () => this.toggle(columns, checkbox.checked));

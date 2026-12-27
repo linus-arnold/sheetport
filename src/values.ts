@@ -10,6 +10,17 @@ const DATE = /^(Variant )?Published At: /;
 
 /** Felder mit fester Auswahl; `null` heißt: nur Groß- und Kleinschreibung ist egal. */
 const ENUMS: Record<string, string[] | null> = {
+  "Sort Order": [
+    "alphabet",
+    "alphabet descending",
+    "best selling",
+    "created",
+    "created descending",
+    "manual",
+    "most relevant",
+    "price",
+    "price descending",
+  ],
   Status: ["active", "archived", "draft", "unlisted"],
   "Variant Inventory Policy": ["deny", "continue"],
   "Variant Weight Unit": ["g", "kg", "oz", "lb"],
@@ -23,6 +34,15 @@ const ENUMS: Record<string, string[] | null> = {
 };
 
 export const METAFIELD_HEADER = /^(Variant )?Metafield: (.+?)(?: \[([\w.]+)\])?$/;
+
+/** Zerlegt eine Überschrift wie `Metafield: custom.farbe [color]`; `\.` gehört zum Namen. */
+export function metafieldOf(header: string) {
+  const [, ofVariant, name, type = ""] = METAFIELD_HEADER.exec(header) ?? [];
+  if (!name) return undefined;
+  const parts = name.split(/(?<!\\)\./).map((part) => part.replaceAll("\\.", "."));
+  const key = parts.pop()!;
+  return { ofVariant: Boolean(ofVariant), namespace: parts.join(".") || "global", key, type };
+}
 
 export function kindOf(header: string): Kind {
   const metafield = METAFIELD_HEADER.exec(header);

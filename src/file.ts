@@ -27,7 +27,7 @@ function excelCell(cell: Cell, header: string) {
   return { value, type: String };
 }
 
-export function toExcel({ headers, rows }: Sheet): Promise<Blob> {
+export function toExcel({ headers, rows }: Sheet, sheet = "Products"): Promise<Blob> {
   if (rows.length >= EXCEL_MAX_ROWS) {
     throw new Error(t().tooManyRows);
   }
@@ -36,7 +36,7 @@ export function toExcel({ headers, rows }: Sheet): Promise<Blob> {
       headers.map((value) => ({ value, type: String, fontWeight: "bold" as const })),
       ...rows.map((row) => row.map((cell, index) => excelCell(cell, headers[index]!))),
     ],
-    { sheet: "Products", stickyRowsCount: 1 },
+    { sheet, stickyRowsCount: 1 },
   ).toBlob();
 }
 

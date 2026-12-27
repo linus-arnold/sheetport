@@ -153,7 +153,7 @@ const FLAGS_PER_QUERY = 50;
 
 /** Unterliste eines Objekts, z. B. die Bilder eines Produkts. */
 interface Nested {
-  owner: "Product" | "ProductVariant" | "InventoryItem";
+  owner: "Product" | "ProductVariant" | "InventoryItem" | "Collection";
   field: string;
   args: string;
   selection: string;
@@ -162,8 +162,8 @@ interface Nested {
   onlyFirst?: true;
 }
 
-const METAFIELD = "namespace key type value";
-const PUBLICATION = "isPublished publishDate publication { id }";
+export const METAFIELD = "namespace key type value";
+export const PUBLICATION = "isPublished publishDate publication { id }";
 const MEDIA = `id mediaContentType alt
   ... on MediaImage { image { url width height } }
   ... on Video { originalSource { url width height } }
@@ -246,7 +246,7 @@ const INVENTORY_LISTS: Partial<Record<Part, Nested>> = {
 };
 
 /** Jede Unterliste, die nicht auf die erste Seite passt, kostet eine eigene Anfrage. */
-const fit = (count: number) => Math.min(Math.max(count, 1), 50);
+export const fit = (count: number) => Math.min(Math.max(count, 1), 50);
 
 function choose(
   lists: Partial<Record<Part, Nested>>,
@@ -268,7 +268,7 @@ const listQuery = (nested: Nested, first: number, after = "") =>
   }`;
 
 /** Lädt den Rest nach, wenn eine Unterliste länger war als die erste Seite. */
-async function completeLists(owner: { id: string }, lists: Nested[]): Promise<void> {
+export async function completeLists(owner: { id: string }, lists: Nested[]): Promise<void> {
   for (const nested of lists) {
     // Von den Bildern der Variante zählt nur das erste.
     if (nested.onlyFirst) continue;
@@ -288,7 +288,11 @@ async function completeLists(owner: { id: string }, lists: Nested[]): Promise<vo
 }
 
 /** Blättert durch eine Liste und halbiert die Seite, wenn sie Shopify zu teuer ist. */
-async function* pages<T>(field: string, selection: string, size: number): AsyncGenerator<T[]> {
+export async function* pages<T>(
+  field: string,
+  selection: string,
+  size: number,
+): AsyncGenerator<T[]> {
   let after: string | null = null;
   let first = size;
   for (;;) {
@@ -316,7 +320,7 @@ async function* pages<T>(field: string, selection: string, size: number): AsyncG
 }
 
 /** Fragt je Veröffentlichung ein Ja/Nein ab; das kostet anders als eine Unterliste nichts extra. */
-const publicationFlags = (prefix: "p" | "c", ids: (string | null)[]) =>
+export const publicationFlags = (prefix: "p" | "c", ids: (string | null)[]) =>
   ids
     .map((id, index) =>
       id ? `${prefix}${index}: publishedOnPublication(publicationId: ${JSON.stringify(id)})` : "",
@@ -480,7 +484,7 @@ function referenceName(node: ReferenceNode): string | null {
 }
 
 /** Löst Verweise in Metafeldern auf, z. B. eine Datei-ID in ihren Dateinamen. */
-async function loadReferences(metafields: Metafield[]): Promise<Map<string, string>> {
+export async function loadReferences(metafields: Metafield[]): Promise<Map<string, string>> {
   const ids = new Set<string>();
   for (const { type, value } of metafields) {
     if (type.endsWith("_reference")) for (const [id] of value.matchAll(GID)) ids.add(id);

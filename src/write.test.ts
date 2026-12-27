@@ -80,7 +80,8 @@ class FakeShop {
     } = input;
     Object.assign(target, fields);
     if (giftCard !== undefined) target.isGiftCard = giftCard;
-    if (seo) Object.assign(target.seo, seo);
+    // Was im SEO-Teil fehlt, leert Shopify.
+    if (seo) target.seo = { title: null, description: null, ...seo };
     if (category !== undefined)
       target.category = category && { id: category, name: "", fullName: "" };
     for (const id of collectionsToJoin) {
@@ -368,6 +369,7 @@ beforeEach(() => {
 function previewOf(rows: Record<string, Cell>[], verify = false) {
   const headers = [...new Set(rows.flatMap(Object.keys))];
   const table = {
+    area: "products" as const,
     headers,
     rows: rows.map((row, index) => ({
       number: index + 2,
@@ -815,4 +817,10 @@ test("Unvollständige Angaben fallen schon in der Vorschau auf", () => {
   expect(errors({ ID, "Image Src": "bild.png" })).toContain("not a link");
   expect(errors({ ID, "Metafield: custom.x [product_reference]": "fehlt" })).toContain("not found");
   expect(errors({ ID, "Metafield: custom.unbekannt": "x" })).toContain("type");
+});
+
+test("Nur der SEO-Titel in der Datei lässt die SEO-Beschreibung stehen", async () => {
+  await importRows({ ID, "Metafield: description_tag [string]": "Text" });
+  await importRows({ ID, "Metafield: title_tag [string]": "Neu" });
+  expect(fake.data.products[0]!.seo).toEqual({ title: "Neu", description: "Text" });
 });

@@ -7,7 +7,7 @@ import { data, product, shop } from "./test-data";
 const passes = (header: string, condition: Condition, value = "") =>
   filterData(data, [{ header, condition, value }], shop).products.length === 1;
 const complete = (header: string, condition: Condition, value = "") =>
-  isComplete({ header, condition, value }, shop);
+  isComplete({ header, condition, value }, columnFor(header, shop));
 
 test("Text: Groß- und Kleinschreibung ist egal, mehrere Werte mit Semikolon", () => {
   expect(passes("Title", "contains", "MÖRTEL")).toBe(true);

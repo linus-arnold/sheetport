@@ -1,8 +1,9 @@
 import readExcelFile from "read-excel-file/universal-single-thread";
 import type { Cell } from "./format";
-import { t } from "./i18n";
+import { type AreaKey, t } from "./i18n";
 
 export interface ImportTable {
+  area: AreaKey;
   headers: string[];
   rows: ImportRow[];
   /** Deutsches Excel schreibt in CSV-Dateien `8,50` statt `8.50`. */
@@ -24,7 +25,23 @@ const toCell = (value: unknown): Cell => {
   return typeof value === "number" || typeof value === "boolean" ? value : String(value);
 };
 
-function toTable(lines: Cell[][]): ImportTable {
+/** Spalten, die es nur in einem der Bereiche gibt */
+const ONLY_IN: Record<AreaKey, RegExp> = {
+  products:
+    /^(Vendor|Type|Tags|Status|Gift Card|Category|(Custom |Smart )?Collections|Option\d .+|Variant .+|Inventory .+)$/,
+  collections:
+    /^(Sort Order|Products Count|Must Match|(Source|Inclusion|Condition|Sort|Rule|Product): .+)$/,
+};
+
+/** Produkte dürfen nie als Kollektionen angelegt werden, darum zählen zuerst die Spalten. */
+function areaOf(headers: string[], preferred: AreaKey): AreaKey {
+  const areas = (Object.keys(ONLY_IN) as AreaKey[]).filter((area) =>
+    headers.some((header) => ONLY_IN[area].test(header)),
+  );
+  return areas.length === 1 ? areas[0]! : preferred;
+}
+
+function toTable(lines: Cell[][], preferred: AreaKey): ImportTable {
   const [first = [], ...rest] = lines;
   const headers = first.map((cell) => String(cell ?? "").trim());
   const rows = rest
@@ -40,10 +57,15 @@ function toTable(lines: Cell[][]): ImportTable {
   const duplicate = named.find((header, index) => named.indexOf(header) !== index);
   if (duplicate) throw new Error(t().import.duplicateColumn(duplicate));
   if (!rows.length) throw new Error(t().import.emptyFile);
-  return { headers, rows };
+  return { area: areaOf(named, preferred), headers, rows };
 }
 
-async function readExcel(bytes: ArrayBuffer): Promise<ImportTable> {
+const SHEETS: Record<AreaKey, RegExp> = {
+  products: /^products?$/i,
+  collections: /^((smart|custom) )?collections?$/i,
+};
+
+async function readExcel(bytes: ArrayBuffer, preferred: AreaKey): Promise<ImportTable> {
   let sheets;
   try {
     sheets = await readExcelFile(new Blob([bytes]), { trim: false });
@@ -51,11 +73,24 @@ async function readExcel(bytes: ArrayBuffer): Promise<ImportTable> {
     throw new Error(t().import.unreadable);
   }
   // Mehrere Blätter gibt es z. B. bei Matrixify, dann liegt daneben eine Zusammenfassung.
-  const sheet =
-    sheets.find(({ sheet: name }) => /^products?$/i.test(name.trim())) ??
-    (sheets.length === 1 ? sheets[0] : undefined);
-  if (!sheet) throw new Error(t().import.noProductSheet);
-  return toTable(sheet.data.map((row) => row.map(toCell)));
+  const other = preferred === "products" ? "collections" : "products";
+  for (const area of [preferred, other] as const) {
+    const sheet = sheets.find(({ sheet: name }) => SHEETS[area].test(name.trim()));
+    if (sheet)
+      return {
+        ...toTable(
+          sheet.data.map((row) => row.map(toCell)),
+          area,
+        ),
+        area,
+      };
+  }
+  const [only, ...rest] = sheets;
+  if (!only || rest.length) throw new Error(t().import.noProductSheet);
+  return toTable(
+    only.data.map((row) => row.map(toCell)),
+    preferred,
+  );
 }
 
 function decode(bytes: ArrayBuffer): string {
@@ -105,13 +140,14 @@ export function parseCsv(text: string, separator = separatorOf(text)): string[][
   return rows;
 }
 
-export async function readTable(file: Blob): Promise<ImportTable> {
+/** `preferred` gilt, wenn die Datei selbst nicht verrät, was in ihr steht. */
+export async function readTable(file: Blob, preferred: AreaKey = "products"): Promise<ImportTable> {
   const bytes = await file.arrayBuffer();
   const [first, second] = new Uint8Array(bytes);
   // Excel-Dateien sind ZIP-Archive und beginnen mit „PK“, alte .xls mit D0 CF.
-  if (first === 0x50 && second === 0x4b) return readExcel(bytes);
+  if (first === 0x50 && second === 0x4b) return readExcel(bytes, preferred);
   if (first === 0xd0 && second === 0xcf) throw new Error(t().import.unreadable);
   const text = decode(bytes);
   const separator = separatorOf(text);
-  return { ...toTable(parseCsv(text, separator)), decimalComma: separator !== "," };
+  return { ...toTable(parseCsv(text, separator), preferred), decimalComma: separator !== "," };
 }

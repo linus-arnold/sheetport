@@ -1,6 +1,5 @@
-import { type Column, type Row, columnFor } from "./columns";
+import type { Column, ColumnInfo, Row } from "./columns";
 import type { Cell } from "./format";
-import type { Shop } from "./shop";
 import { METAFIELD_HEADER, instant, isEmpty, kindOf } from "./values";
 
 export type Condition =
@@ -46,12 +45,16 @@ const DAY = 86_400_000;
 const NOT_FILTERABLE = /(^| )Command$| Adjust(: |$)|^Row #$|^Top Row$|: \*$/;
 const LISTS = /^(Tags|(Custom |Smart )?Collections)$/;
 
-export const isFilterable = ({ header }: Column): boolean => !NOT_FILTERABLE.test(header);
+export const isFilterable = ({ header }: ColumnInfo): boolean => !NOT_FILTERABLE.test(header);
 
 export function filterKind(header: string): FilterKind {
   if (header === "Status") return "status";
   if (/Collections$/.test(header)) return "collection";
-  if (/^(Total Inventory Qty|Image Width|Image Height|Variant Unit Price)$/.test(header)) {
+  if (
+    /^(Total Inventory Qty|Products Count|Sort: Position|Image Width|Image Height|Variant Unit Price)$/.test(
+      header,
+    )
+  ) {
     return "number";
   }
   const type = METAFIELD_HEADER.exec(header)?.[3];
@@ -74,10 +77,13 @@ const valuesOf = ({ value }: Filter) =>
     .map((part) => part.trim())
     .filter(Boolean);
 
-/** Ein unfertiger Filter darf nicht stillschweigend alles exportieren. */
-export function isComplete(filter: Filter, shop: Shop): boolean {
+/**
+ * Ein unfertiger Filter darf nicht stillschweigend alles exportieren. `column` fehlt, wenn es
+ * die Spalte im Shop nicht mehr gibt.
+ */
+export function isComplete(filter: Filter, column: ColumnInfo | undefined): boolean {
   const { header, condition, value } = filter;
-  if (!columnFor(header, shop) || !conditionsFor(header).includes(condition)) return false;
+  if (!column || !conditionsFor(header).includes(condition)) return false;
   if (!needsValue(condition)) return true;
   if (condition === "lastDays") return /^[1-9]\d*$/.test(value.trim());
   const kind = filterKind(header);
@@ -103,8 +109,11 @@ function cellsOf(column: Column, rows: Row[]): Cell[] {
 }
 
 /** Prüft ein Produkt; bei Varianten und Bildern reicht es, wenn eines davon passt. */
-export function matches(filter: Filter, column: Column, rows: Row[], now = Date.now()): boolean {
-  const cells = cellsOf(column, rows);
+export const matches = (filter: Filter, column: Column, rows: Row[], now?: number): boolean =>
+  matchesCells(filter, cellsOf(column, rows), now);
+
+/** Prüft die Zellen eines Eintrags; mehrere hat er, wenn er mehrere Zeilen füllt. */
+export function matchesCells(filter: Filter, cells: Cell[], now = Date.now()): boolean {
   const { condition, value } = filter;
   const filled = cells.filter((cell) => !isEmpty(cell));
   const isNumber = filterKind(filter.header) === "number";

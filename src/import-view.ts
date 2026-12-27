@@ -1,3 +1,4 @@
+import { AREAS, type OpenedImport, type Plan, writeEntry } from "./area";
 import {
   actionBar,
   banner,
@@ -11,35 +12,24 @@ import {
 } from "./dom";
 import { download, timedFileName, toCsv, toExcel } from "./file";
 import type { Cell } from "./format";
-import { type Deletions, t } from "./i18n";
-import type { ExportData } from "./load";
-import type { ProductPlan } from "./plan";
-import {
-  type Action,
-  type Change,
-  type ItemPreview,
-  type Preview,
-  type ProductPreview,
-  buildPreview,
-  neededParts,
-} from "./preview";
+import { type AreaKey, type Deletions, importTexts, t } from "./i18n";
+import type { Action, Change, EntryPreview, ItemPreview, Preview } from "./preview";
 import { type ImportTable, readTable } from "./read-file";
 import { type Outcome, resultSheet } from "./result-file";
 import { remainingTime } from "./remaining";
-import { type Collection, type Shop, loadCollections } from "./shop";
-import { loadFor } from "./table";
-import { failedMedia, writePlan } from "./write";
+import type { Shop } from "./shop";
+import { failedMedia } from "./write";
 
 const PRODUCTS_PER_PAGE = 50;
 const MAX_TEXT = 160;
 const CONTEXT = 30;
 
 type Filter = Action | "all" | "warnings";
+type Entry = EntryPreview<Plan>;
 
 interface Loaded {
   table: ImportTable;
-  data: ExportData;
-  collections: Collection[];
+  opened: OpenedImport;
 }
 
 /** Lange Texte zeigen nur die Stelle rund um den ersten Unterschied. */
@@ -105,13 +95,19 @@ const messages = (className: string, texts: string[]) =>
     ? [element("ul", { class: className }, ...texts.map((text) => element("li", {}, text)))]
     : [];
 
-function counts({ changes, items }: ProductPreview): string {
-  const variants = items.filter((item) => item.kind === "variant").length;
-  const images = items.length - variants;
+function counts({ changes, items }: Entry): string {
+  const count = (...kinds: ItemPreview["kind"][]) =>
+    items.filter(({ kind }) => kinds.includes(kind)).length;
+  const variants = count("variant");
+  const images = count("image");
+  const conditions = count("condition", "exclusion");
+  const selections = count("selection", "excludedProduct");
   return [
     changes.length && t().import.fields(changes.length),
     variants && t().import.variants(variants),
     images && t().import.images(images),
+    conditions && t().import.conditions(conditions),
+    selections && t().import.selections(selections),
   ]
     .filter(Boolean)
     .join(" · ");
@@ -129,7 +125,7 @@ const outcomeBadge = ({ error }: Outcome, action: Action) =>
     error ? t().import.failedShort : action === "delete" ? t().import.deleted : t().import.done,
   );
 
-function productNode(product: ProductPreview, outcome?: Outcome): HTMLElement {
+function productNode(product: Entry, area: AreaKey, outcome?: Outcome): HTMLElement {
   const details = document.createElement("details");
   details.className = "product";
   details.append(
@@ -159,7 +155,9 @@ function productNode(product: ProductPreview, outcome?: Outcome): HTMLElement {
                 element(
                   "p",
                   {},
-                  product.action === "delete" ? t().import.willDelete : t().import.nothingHere,
+                  product.action === "delete"
+                    ? importTexts(area).willDelete
+                    : t().import.nothingHere,
                 ),
               ]),
         ),
@@ -177,16 +175,35 @@ function productNode(product: ProductPreview, outcome?: Outcome): HTMLElement {
   );
 }
 
-function deletions(products: ProductPreview[]): Deletions {
-  const plans = products.flatMap(({ plan }) => (plan ? [plan] : []));
-  const sum = (count: (plan: ProductPlan) => number) =>
-    plans.reduce((total, plan) => total + count(plan), 0);
-  return {
-    products: sum(({ deleteProduct }) => (deleteProduct ? 1 : 0)),
-    replaced: sum(({ replaces }) => (replaces ? 1 : 0)),
-    variants: sum(({ deleteVariants }) => deleteVariants.length),
-    images: sum(({ deleteImages }) => deleteImages.length),
+function deletions(entries: Entry[]): Deletions {
+  const result: Deletions = {
+    collections: 0,
+    replacedCollections: 0,
+    conditions: 0,
+    removedProducts: 0,
+    products: 0,
+    replaced: 0,
+    variants: 0,
+    images: 0,
   };
+  for (const { plan, items } of entries) {
+    if (!plan) continue;
+    if ("collectionId" in plan) {
+      if (plan.deleteCollection) result.collections++;
+      if (plan.replaces) result.replacedCollections++;
+      for (const { kind, action } of items) {
+        if (action !== "delete") continue;
+        if (kind === "condition" || kind === "exclusion") result.conditions++;
+        if (kind === "selection") result.removedProducts++;
+      }
+      continue;
+    }
+    if (plan.deleteProduct) result.products++;
+    if (plan.replaces) result.replaced++;
+    result.variants += plan.deleteVariants.length;
+    result.images += plan.deleteImages.length;
+  }
+  return result;
 }
 
 /** Ablagefeld auf der Startseite und die eigene Seite, die sich nach dem Ablegen öffnet. */
@@ -195,6 +212,8 @@ export class ImportView {
   readonly start = element("s-section");
   readonly page = element("div", { class: "page" });
   onToggle: () => void = () => {};
+  /** Auf der Startseite gewählter Bereich */
+  area: AreaKey = "products";
   private loaded: Loaded | null = null;
   private error: string | null = null;
   private busy: HTMLElement | null = null;
@@ -220,12 +239,17 @@ export class ImportView {
   /** Solange geschrieben wird, darf die Seite nicht neu aufgebaut werden. */
   onBusy: (busy: boolean) => void = () => {};
 
+  /** Texte zum Bereich der Datei, solange noch keine geladen ist, zum gewählten */
+  private get texts() {
+    return importTexts(this.loaded?.table.area ?? this.area);
+  }
+
   get isOpen(): boolean {
     return Boolean(this.busy || this.error || this.loaded);
   }
 
   render(): void {
-    this.start.setAttribute("heading", t().import.title);
+    this.start.setAttribute("heading", importTexts(this.area).title);
     this.start.replaceChildren(this.dropZone());
 
     this.back = button(t().import.back, () => this.close(), { icon: "arrow-left" });
@@ -274,24 +298,22 @@ export class ImportView {
     this.showsAll = false;
     this.filter = "all";
     this.fileName = file.name;
-    const { productCount, variantCount } = this.shop;
     try {
       const reading = progressView(1);
       reading.show(t().import.reading);
       this.busy = reading.node;
       this.render();
-      const table = await readTable(file);
-      const parts = neededParts(table, this.shop);
+      const table = await readTable(file, this.area);
+      const area = AREAS[table.area];
 
-      const progress = progressView(productCount + (parts.has("variants") ? variantCount : 0));
+      const progress = progressView(area.importSize(table, this.shop));
       progress.show(t().import.loadingShop, 0);
       this.busy = progress.node;
       this.render();
-      const [data, collections] = await Promise.all([
-        loadFor(parts, this.shop, (_, loaded) => progress.show(t().import.loadingShop, loaded)),
-        parts.has("collections") ? loadCollections() : [],
-      ]);
-      if (run === this.run) this.loaded = { table, data, collections };
+      const opened = await area.open(table, this.shop, (_, loaded) =>
+        progress.show(t().import.loadingShop, loaded),
+      );
+      if (run === this.run) this.loaded = { table, opened };
     } catch (error) {
       if (run === this.run) this.error = message(error);
     }
@@ -300,17 +322,17 @@ export class ImportView {
     this.render();
   }
 
-  private result({ table, data, collections }: Loaded): HTMLElement[] {
-    let preview: Preview;
+  private result({ table, opened }: Loaded): HTMLElement[] {
+    let preview: Preview<Plan>;
     try {
-      preview = buildPreview(table, data, this.shop, collections);
+      preview = opened.preview();
     } catch (error) {
       return [banner("critical", t().import.failed, message(error))];
     }
     const { products, unknown, ignored } = preview;
     if (this.outcomes) {
       // Was Aufmerksamkeit braucht, steht nach dem Import oben.
-      const rank = ({ rows }: ProductPreview) => {
+      const rank = ({ rows }: Entry) => {
         const outcome = this.outcomes!.get(rows[0]!);
         if (!outcome) return 3;
         return outcome.error ? 0 : outcome.notes.length ? 1 : 2;
@@ -327,14 +349,14 @@ export class ImportView {
       ...(ignored.length ? [banner("warning", t().import.ignoredColumns, ignored.join(", "))] : []),
       element(
         "s-section",
-        { heading: t().import.fileSummary(table.rows.length, products.length) },
+        { heading: this.texts.fileSummary(table.rows.length, products.length) },
         element("div", { class: "import" }, this.filters(products, showProducts), list),
       ),
       this.importBar(table, products),
     ];
   }
 
-  private importBar(table: ImportTable, products: ProductPreview[]): HTMLElement {
+  private importBar(table: ImportTable, products: Entry[]): HTMLElement {
     const pending = products.filter(({ plan }) => plan);
     const skipped = products.filter(
       ({ plan, action }) => !plan && action !== "unchanged" && action !== "skip",
@@ -354,7 +376,7 @@ export class ImportView {
       element(
         "span",
         {},
-        pending.length ? t().import.pending(pending.length) : t().import.nothingHere,
+        pending.length ? this.texts.pending(pending.length) : t().import.nothingHere,
         ...(skipped ? [` · ${t().import.leftOut(skipped)}`] : []),
       ),
       ...(this.shop.canWrite
@@ -365,7 +387,7 @@ export class ImportView {
     start.addEventListener("click", async () => {
       const deletes = t().import.deletes(deletions(pending));
       const confirmed = await confirmDialog(
-        t().import.confirm(pending.length),
+        this.texts.confirm(pending.length),
         t().import.confirmText,
         {
           cancel: t().import.cancel,
@@ -381,12 +403,14 @@ export class ImportView {
   }
 
   /** Gleiche Dateiart wie beim Hochladen, damit sich die Datei wieder importieren lässt. */
-  private async saveResult(table: ImportTable, products: ProductPreview[]): Promise<void> {
+  private async saveResult(table: ImportTable, products: Entry[]): Promise<void> {
     try {
       const sheet = resultSheet(table, products, this.outcomes!);
       const isCsv = table.decimalComma !== undefined;
       // Mit Komma als Trenner würde „8,50“ beim nächsten Import nicht mehr als Zahl erkannt.
-      const blob = isCsv ? toCsv(sheet, table.decimalComma ? ";" : ",") : await toExcel(sheet);
+      const blob = isCsv
+        ? toCsv(sheet, table.decimalComma ? ";" : ",")
+        : await toExcel(sheet, AREAS[table.area].sheet);
       download(blob, timedFileName("Import_Result", isCsv ? "csv" : "xlsx"));
     } catch (error) {
       toast(message(error));
@@ -394,7 +418,7 @@ export class ImportView {
   }
 
   /** Schreibt genau das, was die Vorschau zeigt, Produkt für Produkt. */
-  private async import(products: ProductPreview[], bar: HTMLElement): Promise<void> {
+  private async import(products: Entry[], bar: HTMLElement): Promise<void> {
     const outcomes = new Map<number, Outcome>();
     const newMedia = new Map<string, Outcome>();
     this.total = products.length;
@@ -414,14 +438,14 @@ export class ImportView {
     try {
       for (const [index, { plan, rows }] of products.entries()) {
         if (this.stopped) break;
-        progress.show(`${t().import.importing(index + 1, products.length)}${timeLeft}`, index);
+        progress.show(`${this.texts.importing(index + 1, products.length)}${timeLeft}`, index);
         try {
-          const mediaIds = await writePlan(plan!);
+          const mediaIds = await writeEntry(plan!);
           const outcome: Outcome = { error: null, notes: [] };
           outcomes.set(rows[0]!, outcome);
           for (const id of mediaIds) newMedia.set(id, outcome);
         } catch (error) {
-          outcomes.set(rows[0]!, { error: message(error), notes: [t().import.partlySaved] });
+          outcomes.set(rows[0]!, { error: message(error), notes: [this.texts.partlySaved] });
         }
         const ms = remaining.finished(index + 1);
         // Unter einer Minute steht das auch so da, sonst wird gerundet.
@@ -455,19 +479,17 @@ export class ImportView {
 
   /** Lädt den Shop neu: Was die Datei jetzt noch ändern würde, ist nicht angekommen. */
   private async verify(outcomes: Map<number, Outcome>): Promise<void> {
-    const { table, collections } = this.loaded!;
     try {
-      const data = await loadFor(neededParts(table, this.shop), this.shop, () => {});
-      const { products } = buildPreview(table, data, this.shop, collections, true);
+      const { products } = await this.loaded!.opened.verify();
       for (const { rows, action, changes, items, errors } of products) {
         const outcome = outcomes.get(rows[0]!);
         if (!outcome || outcome.error) continue;
-        if (action === "delete") outcome.notes.push(t().import.stillThere);
+        if (action === "delete") outcome.notes.push(this.texts.stillThere);
         // Neue Bilder verarbeitet Shopify noch eine Weile weiter.
         const open = [
           ...changes,
           ...items
-            .filter((item) => item.kind === "variant" || item.action === "delete")
+            .filter((item) => item.kind !== "image" || item.action === "delete")
             .flatMap((item) => (item.changes.length ? item.changes : [{ label: item.name }])),
         ];
         const labels = [...new Set(open.map(({ label }) => label))];
@@ -491,13 +513,13 @@ export class ImportView {
     this.render();
   }
 
-  private filtered(products: ProductPreview[]): ProductPreview[] {
+  private filtered(products: Entry[]): Entry[] {
     if (this.filter === "all") return products;
     if (this.filter === "warnings") return products.filter(({ warnings }) => warnings.length);
     return products.filter(({ action }) => action === this.filter);
   }
 
-  private filters(products: ProductPreview[], onChange: () => void): HTMLElement {
+  private filters(products: Entry[], onChange: () => void): HTMLElement {
     const actions = Object.keys(t().import.actions) as Action[];
     const options: [Filter, string, number][] = [
       ["all", t().import.all, products.length],
@@ -530,11 +552,13 @@ export class ImportView {
     return element("div", { class: "chips" }, ...chips);
   }
 
-  private productNodes(products: ProductPreview[], start: number): HTMLElement[] {
+  private productNodes(products: Entry[], start: number): HTMLElement[] {
     const end = this.showsAll ? products.length : start + PRODUCTS_PER_PAGE;
     const nodes = products
       .slice(start, end)
-      .map((product) => productNode(product, this.outcomes?.get(product.rows[0]!)));
+      .map((product) =>
+        productNode(product, this.loaded!.table.area, this.outcomes?.get(product.rows[0]!)),
+      );
     const rest = products.length - end;
     if (rest <= 0) return nodes;
     const next = () => buttons.replaceWith(...this.productNodes(products, end));

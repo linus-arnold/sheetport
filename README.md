@@ -2,15 +2,15 @@
 
 # Sheetport
 
-Sheetport ist eine Shopify-App, die Produkte als Excel- oder CSV-Datei exportiert
-und geänderte Dateien wieder importiert. Sie läuft direkt im Shopify-Admin und
-braucht keinen eigenen Server.
+Sheetport ist eine Shopify-App, die Produkte und Kollektionen als Excel- oder
+CSV-Datei exportiert und geänderte Dateien wieder importiert. Sie läuft direkt im
+Shopify-Admin und braucht keinen eigenen Server.
 
 ## Export
 
 ![Spaltenauswahl für den Export](assets/screenshot-export.png)
 
-Spalten auswählen, Excel oder CSV wählen, exportieren. Zur Auswahl stehen unter
+Produkte oder Kollektionen und die Spalten auswählen, Excel oder CSV wählen, exportieren. Zur Auswahl stehen unter
 anderem Preise, Bestände je Standort, Bilder, SEO, Vertriebskanäle, Kataloge und
 Metafelder.
 
@@ -26,8 +26,8 @@ Gerät.
 
 ![Vorschau eines Imports](assets/screenshot-import.png)
 
-Datei ablegen, Änderungen prüfen, importieren. Die Vorschau zeigt für jedes
-Produkt den alten und den neuen Wert. Geschrieben wird erst nach einem Klick auf
+Datei ablegen, Änderungen prüfen, importieren. Die Vorschau zeigt für jeden
+Eintrag den alten und den neuen Wert. Geschrieben wird erst nach einem Klick auf
 **Importieren**. Danach vergleicht Sheetport die Datei noch einmal mit dem Shop
 und zeigt, was nicht geklappt hat. Das Ergebnis gibt es auch als Datei: deine Tabelle
 mit den zusätzlichen Spalten `Import Result` und `Import Comment`.
@@ -38,13 +38,35 @@ mit den zusätzlichen Spalten `Import Result` und `Import Comment`.
   Zelle leert das Feld, außer bei Pflichtangaben wie Titel, Preis und Bestand.
 - Es gelten die Befehle aus Matrixify, zum Beispiel `MERGE`, `UPDATE`, `REPLACE`
   und `DELETE`. Ohne Befehl gilt `MERGE`.
-- `REPLACE` bei Produkten löscht das Produkt und legt es aus der Datei neu an. Was
+- `REPLACE` in der Spalte `Command` löscht den Eintrag und legt ihn aus der Datei neu an. Was
   nicht in der Datei steht, geht dabei verloren. Bevor etwas gelöscht wird, fragt
   Sheetport noch einmal extra nach.
 - Katalogpreise lassen sich noch nicht importieren. Die Vorschau weist darauf hin.
 
 Der Import ist neu und in einem Shopify-Testshop mit rund 170 Produkten auf einmal
 ausprobiert. Probiere ihn zuerst mit einem einzelnen Produkt aus.
+
+## Kollektionen
+
+Eine Kollektion bekommt ihre Produkte aus Quellen. Eine Quelle hat Bedingungen, von
+Hand gewählte Produkte oder andere Kollektionen. In der Datei steht jede Bedingung
+und jedes Produkt in einer eigenen Zeile:
+
+| Handle | Title  | Condition: Field | Condition: Relation | Condition: Value | Condition: Match |
+| ------ | ------ | ---------------- | ------------------- | ---------------- | ---------------- |
+| winter | Winter | Tag              | Includes            | Winter, Schnee   | OR               |
+| winter |        | Price            | Greater than        | 200              |                  |
+| winter |        | Manual Selection |                     | mein-snowboard   |                  |
+
+- Normalerweise kommen die Zeilen aus der Datei dazu. Was schon da ist, bleibt. Mit
+  `DELETE` bei `Condition: Command` fällt eine Zeile weg.
+- Mit `REPLACE` bei `Source: Command` bleibt nur übrig, was in der Datei steht. Das
+  brauchst du auch, wenn du den Wert einer Bedingung änderst.
+- `Sort: Position` sortiert die Produkte. Das geht nur, wenn bei `Sort Order` der
+  Wert `Manual` steht.
+- Quellen, die andere Apps verwalten, bleiben unverändert.
+- Es gilt der Aufbau des Matrixify-Blatts `Collections`. Die älteren Blätter `Smart
+Collections` und `Custom Collections` liest Sheetport nicht.
 
 ## Einrichten
 

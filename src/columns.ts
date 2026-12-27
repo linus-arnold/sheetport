@@ -11,7 +11,7 @@ import type {
   Variant,
 } from "./load";
 import type { MetafieldDefinition, Shop } from "./shop";
-import { METAFIELD_HEADER } from "./values";
+import { metafieldOf } from "./values";
 
 /** Eine Tabellenzeile: n-tes Bild und n-te Variante eines Produkts teilen sich die Zeile. */
 export interface Row {
@@ -24,20 +24,25 @@ export interface Row {
   data: ExportData;
 }
 
-export interface Column {
+/** Was Auswahl und Filter von einer Spalte wissen müssen, egal aus welchem Bereich */
+export interface ColumnInfo {
   header: string;
   /** Name in der Auswahl in der gewählten Sprache */
   label: string;
+  parts: readonly string[];
+}
+
+export interface Column extends ColumnInfo {
   parts: Part[];
   value: (row: Row) => Cell;
 }
 
-export interface ColumnGroup {
+export interface ColumnGroup<C extends ColumnInfo = Column> {
   key: GroupKey;
-  columns: Column[];
+  columns: C[];
 }
 
-/** Ohne ID und Handle lässt sich eine Datei später keinem Produkt sicher zuordnen. */
+/** Ohne ID und Handle lässt sich eine Datei später nicht sicher zuordnen. */
 export const REQUIRED_HEADERS: ReadonlySet<string> = new Set(["ID", "Handle"]);
 
 /** Platzhalter für alle Metafelder, die im Shop keine Definition haben. */
@@ -157,7 +162,7 @@ function variantChannelColumns(shop: Shop): Column[] {
   ];
 }
 
-const publishDate = (entries: PublicationEntry[] | undefined, channelId: string) =>
+export const publishDate = (entries: PublicationEntry[] | undefined, channelId: string) =>
   entries?.find((entry) => entry.publication.id === channelId)?.publishDate ?? null;
 
 /** Bestandsarten; ohne `adjustable` kennt die Tabelle keine Korrekturspalte. */
@@ -216,18 +221,18 @@ const catalogColumns = (shop: Shop): Column[] =>
     ];
   });
 
-const metafieldId = ({ namespace, key }: { namespace: string; key: string }) =>
+export const metafieldId = ({ namespace, key }: { namespace: string; key: string }) =>
   `${namespace}\n${key}`;
 
 const escapeDots = (value: string) => value.replaceAll(".", "\\.");
 
-function metafieldHeader(prefix: string, field: Omit<Metafield, "value">): string {
+export function metafieldHeader(prefix: string, field: Omit<Metafield, "value">): string {
   const namespace = field.namespace === "global" ? "" : `${escapeDots(field.namespace)}.`;
   return `${prefix}Metafield: ${namespace}${escapeDots(field.key)} [${field.type}]`;
 }
 
 /** Verweise stehen als Handle oder Dateiname in der Tabelle, nicht als Shopify-ID. */
-function metafieldValue({ type, value }: Metafield, references: Map<string, string>): Cell {
+export function metafieldValue({ type, value }: Metafield, references: Map<string, string>): Cell {
   const name = (id: string) => references.get(id) ?? id;
   if (type.startsWith("list.") && type.endsWith("_reference")) {
     return (JSON.parse(value) as string[]).map(name).join(", ");
@@ -314,7 +319,9 @@ export function columnGroups(shop: Shop): ColumnGroup[] {
         productColumn("Handle", (product) => product.handle),
         productColumn("Command", () => "MERGE"),
         productColumn("Title", (product) => product.title),
-        productColumn("Body HTML", (product, row) => (row.isTopRow ? product.descriptionHtml : null)),
+        productColumn("Body HTML", (product, row) =>
+          row.isTopRow ? product.descriptionHtml : null,
+        ),
         productColumn("Vendor", (product) => product.vendor),
         productColumn("Type", (product) => product.productType),
         productColumn("Tags", (product) => product.tags.join(", ")),
@@ -410,7 +417,11 @@ export function columnGroups(shop: Shop): ColumnGroup[] {
         variantColumn("Variant SKU", (variant) => variant.sku),
         variantColumn("Variant Barcodes", barcodes, "barcodes"),
         variantColumn("Variant Barcodes Command", () => "REPLACE"),
-        variantColumn("Variant Image", (variant) => mediaUrl(variant.media?.nodes[0]), "variantImage"),
+        variantColumn(
+          "Variant Image",
+          (variant) => mediaUrl(variant.media?.nodes[0]),
+          "variantImage",
+        ),
         variantColumn("Variant Price", (variant) => amount(variant.price)),
         variantColumn("Variant Compare At Price", (variant) => amount(variant.compareAtPrice)),
         variantColumn("Variant Taxable", (variant) => variant.taxable),
@@ -439,7 +450,9 @@ export function columnGroups(shop: Shop): ColumnGroup[] {
     {
       key: "cost",
       columns: [
-        variantColumn("Variant Cost", ({ inventoryItem }) => amount(inventoryItem.unitCost?.amount)),
+        variantColumn("Variant Cost", ({ inventoryItem }) =>
+          amount(inventoryItem.unitCost?.amount),
+        ),
       ],
     },
     {
@@ -478,10 +491,7 @@ export function columnGroups(shop: Shop): ColumnGroup[] {
           "Variant Province of Origin",
           ({ inventoryItem }) => inventoryItem.provinceCodeOfOrigin,
         ),
-        variantColumn(
-          "Variant HS Code",
-          ({ inventoryItem }) => inventoryItem.harmonizedSystemCode,
-        ),
+        variantColumn("Variant HS Code", ({ inventoryItem }) => inventoryItem.harmonizedSystemCode),
         variantColumn(
           "Variant HS Codes By Country",
           ({ inventoryItem }) =>
@@ -535,14 +545,11 @@ export function columnFor(header: string, shop: Shop): Column | undefined {
   const column = known!.columns.get(header);
   if (column) return column;
 
-  const [, ofVariant, name, type = ""] = METAFIELD_HEADER.exec(header) ?? [];
-  if (!name || name === "*") return undefined;
-  const parts = name.split(/(?<!\\)\./).map((part) => part.replaceAll("\\.", "."));
-  const key = parts.pop()!;
-  const field = { namespace: parts.join(".") || "global", key, type };
-  const definition = (ofVariant ? shop.variantMetafields : shop.productMetafields).find(
+  const field = metafieldOf(header);
+  if (!field || field.key === "*") return undefined;
+  const definition = (field.ofVariant ? shop.variantMetafields : shop.productMetafields).find(
     (entry) => metafieldId(entry) === metafieldId(field),
   );
   // Der Name in der Datei bleibt, sonst fände sich die Spalte nicht wieder.
-  return { ...metafieldColumn(field, Boolean(ofVariant), definition?.name), header };
+  return { ...metafieldColumn(field, field.ofVariant, definition?.name), header };
 }

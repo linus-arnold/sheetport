@@ -1,5 +1,6 @@
 import type { FileFormat } from "./file";
 import type { Filter } from "./filter";
+import type { AreaKey } from "./i18n";
 
 /** Was man vor einem Export einstellt */
 export interface ExportChoice {
@@ -14,6 +15,10 @@ export interface Preset {
   name: string;
   choice: ExportChoice;
 }
+
+/** Produkte und Kollektionen merken sich ihre Auswahl getrennt. */
+export const storageId = (shopId: string, area: AreaKey): string =>
+  area === "products" ? shopId : `${area}.${shopId}`;
 
 /** Alle Shops teilen sich im Browser denselben Speicher, darum gehört die Shop-ID in den Namen. */
 const keyOf = (kind: "export" | "presets", shopId: string) => `sheetport.${kind}.${shopId}`;
@@ -53,6 +58,13 @@ function toChoice(value: unknown): ExportChoice | null {
     ...(isText(preset) ? { preset } : {}),
   };
 }
+
+const AREA_KEY = "sheetport.area";
+
+export const loadArea = (): AreaKey =>
+  read(AREA_KEY) === "collections" ? "collections" : "products";
+
+export const saveArea = (area: AreaKey): boolean => write(AREA_KEY, area);
 
 export const loadLatest = (shopId: string): ExportChoice | null =>
   toChoice(read(keyOf("export", shopId)));

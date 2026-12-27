@@ -1,4 +1,5 @@
 import { type Column, type Row, columnFor } from "./columns";
+import { splitList } from "./conditions";
 import { type Cell, numericId } from "./format";
 import { t } from "./i18n";
 import type { ExportData, Media, Part, Product, Variant } from "./load";
@@ -21,7 +22,15 @@ export interface Change {
 }
 
 export interface ItemPreview {
-  kind: "variant" | "image";
+  kind:
+    | "variant"
+    | "image"
+    | "source"
+    | "condition"
+    | "exclusion"
+    | "selection"
+    | "excludedProduct"
+    | "collection";
   name: string;
   action: "create" | "update" | "delete";
   changes: Change[];
@@ -38,7 +47,8 @@ export interface ItemPreview {
   mediaType?: string;
 }
 
-export interface ProductPreview {
+/** Ein Produkt oder eine Kollektion in der Vorschau; `P` ist der Plan zum Schreiben. */
+export interface EntryPreview<P> {
   title: string;
   rows: number[];
   action: Action;
@@ -46,19 +56,21 @@ export interface ProductPreview {
   items: ItemPreview[];
   errors: string[];
   warnings: string[];
-  /** `null`, wenn der Import dieses Produkt auslässt */
-  plan: ProductPlan | null;
+  /** `null`, wenn der Import diesen Eintrag auslässt */
+  plan: P | null;
 }
 
-export interface Preview {
-  products: ProductPreview[];
+export type ProductPreview = EntryPreview<ProductPlan>;
+
+export interface Preview<P = ProductPlan> {
+  products: EntryPreview<P>[];
   /** Spalten, die Sheetport nicht kennt */
   unknown: string[];
   /** Spalten mit Änderungen, die Sheetport noch nicht schreiben kann */
   ignored: string[];
 }
 
-const IDENTITY = ["ID", "Handle", "Title"];
+export const IDENTITY = ["ID", "Handle", "Title"];
 const COMMANDS = [
   "Command",
   "Tags Command",
@@ -70,12 +82,12 @@ const COMMANDS = [
 const LISTS = ["Tags", "Custom Collections", "Variant Barcodes", "Image Src", "Variant Image"];
 
 /** Spalten, die ein Import nie schreibt */
-const READ_ONLY =
+export const READ_ONLY =
   /^(ID \(Ref\)|Handle \(Ref\)|Import Result|Import Comment|Created At|Updated At|URL|Total Inventory Qty|Row #|Top Row|Collections|Smart Collections|Image (Type|Width|Height)|Variant Inventory Item ID|Inventory (Committed|Reserved|Incoming): .+|Variant Unit Price)$/;
 
 /** Leere Zellen ändern hier nichts, weil Shopify die Felder nicht leeren kann. */
-const KEEP_WHEN_EMPTY =
-  /^(Title|Handle|Status|Gift Card|Option\d (Name|Value)|Image Position|Inventory Available: .+|Variant (Position|Price|Inventory Policy|Fulfillment Service|Inventory Qty|Weight Unit|Packed Dimension Unit)|.+ Adjust(: .+)?|(Variant )?Published( At)?: .+|Included \/ .+)$/;
+export const KEEP_WHEN_EMPTY =
+  /^(Title|Handle|Sort Order|Status|Gift Card|Option\d (Name|Value)|Image Position|Inventory Available: .+|Variant (Position|Price|Inventory Policy|Fulfillment Service|Inventory Qty|Weight Unit|Packed Dimension Unit)|.+ Adjust(: .+)?|(Variant )?Published( At)?: .+|Included \/ .+)$/;
 
 const OPTION = /^Option(\d) (Name|Value)$/;
 const ADJUST = / Adjust(?=: |$)/;
@@ -83,7 +95,7 @@ const ADJUST = / Adjust(?=: |$)/;
 const IDENTIFYING = ["ID", "Handle", "Title", "Variant ID", "Variant SKU"];
 
 /** Liest eine Zeile der Datei über die Spaltennamen. */
-class Line {
+export class Line {
   constructor(
     readonly row: ImportRow,
     private readonly index: Map<string, number>,
@@ -158,9 +170,9 @@ export function neededParts(table: ImportTable, shop: Shop): Set<Part> {
   return sortColumns(table.headers, shop).parts;
 }
 
-const show = (cell: Cell): Cell => (typeof cell === "string" ? cell.trim() : cell);
+export const show = (cell: Cell): Cell => (typeof cell === "string" ? cell.trim() : cell);
 
-const fileName = (url: string): string => {
+export const fileName = (url: string): string => {
   const name = url.split(/[?#]/)[0]!.split("/").pop() ?? "";
   try {
     return decodeURIComponent(name).toLowerCase();
@@ -170,7 +182,7 @@ const fileName = (url: string): string => {
 };
 
 /** Shopify hängt bei doppelten Dateinamen eine zufällige Kennung an. */
-const plainName = (url: string) =>
+export const plainName = (url: string) =>
   fileName(url).replace(/_[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}(?=\.|$)/, "");
 
 const mediaUrl = (media: Media) =>
@@ -183,15 +195,8 @@ function findMedia(url: string, media: Media[]): Media[] {
     : media.filter((entry) => plainName(mediaUrl(entry)) === plainName(url));
 }
 
-/** Trennt an Kommas; `\,` gehört zum Wert. */
-const splitList = (text: string) =>
-  text
-    .split(/(?<!\\),/)
-    .map((part) => part.replaceAll("\\,", ",").trim())
-    .filter(Boolean);
-
 /** Wie Shopify aus einem Titel den Handle bildet */
-const toHandle = (title: string) =>
+export const toHandle = (title: string) =>
   title
     .toLowerCase()
     .replaceAll("ß", "ss")
@@ -1100,7 +1105,15 @@ class ProductComparison {
   }
 }
 
-const ORDER: Action[] = ["error", "delete", "replace", "create", "update", "unchanged", "skip"];
+export const ORDER: Action[] = [
+  "error",
+  "delete",
+  "replace",
+  "create",
+  "update",
+  "unchanged",
+  "skip",
+];
 
 /** Berechnet, was ein Import ändern würde. Schreibt nichts. */
 export function buildPreview(

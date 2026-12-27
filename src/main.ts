@@ -1,5 +1,5 @@
 import "./style.css";
-import { columnFor, columnGroups } from "./columns";
+import { AREAS, type Area } from "./area";
 import {
   actionBar,
   banner,
@@ -13,17 +13,33 @@ import {
 import { type FileFormat, download, timedFileName, toCsv, toExcel } from "./file";
 import { isComplete } from "./filter";
 import { FilterList } from "./filter-view";
-import { type Language, currentLanguage, setLanguage, t } from "./i18n";
+import { type AreaKey, type Language, currentLanguage, setLanguage, t } from "./i18n";
 import { ImportView } from "./import-view";
 import { ColumnPicker } from "./picker";
 import { PresetBar } from "./presets";
 import { type Shop, loadShop } from "./shop";
-import { type ExportChoice, loadLatest, saveLatest } from "./storage";
-import { exportTable, partsFor } from "./table";
+import {
+  type ExportChoice,
+  loadArea,
+  loadLatest,
+  saveArea,
+  saveLatest,
+  storageId,
+} from "./storage";
 
 const app = document.querySelector<HTMLElement>("#app")!;
 
-function render(shop: Shop, choice: ExportChoice, importView: ImportView): void {
+/** Zuletzt benutzte Auswahl eines Bereichs, beim ersten Mal die Grunddaten */
+function choiceFor(area: Area, shop: Shop): ExportChoice {
+  const basic = area.groups(shop).find((group) => group.key === "basic")!;
+  const headers = basic.columns.map((column) => column.header);
+  return loadLatest(storageId(shop.id, area.key)) ?? { headers, filters: [], format: "xlsx" };
+}
+
+function render(shop: Shop, area: Area, choice: ExportChoice, importView: ImportView): void {
+  const storage = storageId(shop.id, area.key);
+  const isCollections = area.key === "collections";
+  importView.area = area.key;
   document.documentElement.lang = currentLanguage();
 
   const selection = element("span");
@@ -33,14 +49,14 @@ function render(shop: Shop, choice: ExportChoice, importView: ImportView): void 
     // Ein gemerkter Filter soll beim nächsten Export nicht übersehen werden.
     selection.textContent = length ? `${columnCount} · ${t().filters.active(length)}` : columnCount;
   };
-  const groups = columnGroups(shop);
+  const groups = area.groups(shop);
   const picker = new ColumnPicker(groups, (selected, total) => {
     columnCount = t().columnsSelected(selected, total);
     showSelection();
   });
   picker.select(choice.headers);
 
-  const save = () => saveLatest(shop.id, choice);
+  const save = () => saveLatest(storage, choice);
   const edited = () => {
     choice.headers = picker.headers;
     if (choice.preset !== undefined) {
@@ -51,17 +67,30 @@ function render(shop: Shop, choice: ExportChoice, importView: ImportView): void 
     save();
   };
   picker.onEdit = edited;
-  const filterList = new FilterList(shop, groups, choice.filters, edited);
+  const filterList = new FilterList(area, shop, groups, choice.filters, edited);
   const presets = new PresetBar(
-    shop.id,
+    storage,
     choice,
     (next) => {
-      saveLatest(shop.id, next);
-      render(shop, next, importView);
+      saveLatest(storage, next);
+      render(shop, area, next, importView);
     },
     save,
   );
 
+  const areaField = segmented<AreaKey>(
+    "area",
+    t().areaLabel,
+    [
+      { value: "products", label: t().areaNames.products },
+      { value: "collections", label: t().areaNames.collections },
+    ],
+    area.key,
+    (key) => {
+      saveArea(key);
+      render(shop, AREAS[key], choiceFor(AREAS[key], shop), importView);
+    },
+  );
   const languageField = segmented<Language>(
     "language",
     t().language,
@@ -72,7 +101,7 @@ function render(shop: Shop, choice: ExportChoice, importView: ImportView): void 
     currentLanguage(),
     (language) => {
       setLanguage(language);
-      render(shop, choice, importView);
+      render(shop, area, choice, importView);
     },
   );
   const formatField = segmented<FileFormat>(
@@ -98,40 +127,42 @@ function render(shop: Shop, choice: ExportChoice, importView: ImportView): void 
   const exportButton = primaryButton(t().export);
 
   const run = async () => {
-    const { columns } = picker;
+    const { headers } = picker;
     const { format } = choice;
-    const incomplete = choice.filters.filter((filter) => !isComplete(filter, shop));
+    const incomplete = choice.filters.filter(
+      (filter) => !isComplete(filter, area.columnFor(filter.header, shop)),
+    );
     if (incomplete.length) {
-      const names = incomplete.map(({ header }) => columnFor(header, shop)?.label ?? header);
+      const names = incomplete.map(({ header }) => area.columnFor(header, shop)?.label ?? header);
       showStatus(banner("critical", t().filters.incomplete, names.join(", ")));
       return;
     }
     // Während des Ladens kann man die Filter noch ändern.
     const filters = choice.filters.map((filter) => ({ ...filter }));
-    const withVariants = partsFor(columns, filters, shop).has("variants");
-    const progress = progressView(shop.productCount + (withVariants ? shop.variantCount : 0));
+    const progress = progressView(area.exportSize(headers, filters, shop));
     showStatus(progress.node);
     progress.show(t().loading, 0);
     const started = performance.now();
-    const table = await exportTable(columns, filters, shop, progress.show);
+    const table = await area.export(headers, filters, shop, progress.show);
     if (!table.productCount) {
-      showStatus(banner("warning", filters.length ? t().filters.noMatch : t().noProducts));
+      const noMatch = isCollections ? t().collectionTexts.noMatch : t().filters.noMatch;
+      const none = isCollections ? t().collectionTexts.none : t().noProducts;
+      showStatus(banner("warning", filters.length ? noMatch : none));
       return;
     }
     progress.show(t().creatingFile);
     download(
-      format === "xlsx" ? await toExcel(table) : toCsv(table),
-      timedFileName("Export", format),
+      format === "xlsx" ? await toExcel(table, area.sheet) : toCsv(table),
+      timedFileName(isCollections ? "Collections" : "Export", format),
     );
     const seconds = Math.max(1, Math.round((performance.now() - started) / 1000));
     status.hidden = true;
-    toast(
-      `${t().exportDone}: ${t().exportSummary(table.productCount, table.rows.length, seconds)}`,
-    );
+    const summary = isCollections ? t().collectionTexts.exportSummary : t().exportSummary;
+    toast(`${t().exportDone}: ${summary(table.productCount, table.rows.length, seconds)}`);
   };
   exportButton.addEventListener("click", async () => {
     // Ein Sprachwechsel würde die laufende Anzeige ersetzen.
-    const controls = [exportButton, languageField, formatField];
+    const controls = [exportButton, areaField, languageField, formatField];
     for (const control of controls) control.disabled = true;
     presets.node.inert = true;
     try {
@@ -156,7 +187,7 @@ function render(shop: Shop, choice: ExportChoice, importView: ImportView): void 
       { class: "page" },
       element(
         "s-section",
-        { heading: t().exportProducts },
+        { heading: isCollections ? t().collectionTexts.exportTitle : t().exportProducts },
         element(
           "div",
           { class: "export" },
@@ -174,6 +205,7 @@ function render(shop: Shop, choice: ExportChoice, importView: ImportView): void 
   importView.onToggle = () => {
     if (home.hidden !== importView.isOpen) window.scrollTo(0, 0);
     home.hidden = importView.isOpen;
+    areaField.hidden = importView.isOpen;
     importView.page.hidden = !importView.isOpen;
   };
   importView.onBusy = (busy) => (languageField.disabled = busy);
@@ -183,7 +215,8 @@ function render(shop: Shop, choice: ExportChoice, importView: ImportView): void 
     element(
       "div",
       { class: "topline" },
-      element("span", {}, t().shopSize(shop.productCount, shop.variantCount)),
+      areaField,
+      element("span", {}, t().shopSize(shop.productCount, shop.variantCount, shop.collectionCount)),
       languageField,
     ),
     ...(shop.problems.length
@@ -202,10 +235,8 @@ async function init(): Promise<void> {
   app.replaceChildren(element("s-spinner", { accessibilitylabel: t().loadingShop }));
   try {
     const shop = await loadShop();
-    const basic = columnGroups(shop).find((group) => group.key === "basic")!;
-    const headers = basic.columns.map((column) => column.header);
-    const choice = loadLatest(shop.id) ?? { headers, filters: [], format: "xlsx" };
-    render(shop, choice, new ImportView(shop));
+    const area = AREAS[loadArea()];
+    render(shop, area, choiceFor(area, shop), new ImportView(shop));
   } catch (error) {
     app.replaceChildren(banner("critical", t().noConnection, message(error)));
   }

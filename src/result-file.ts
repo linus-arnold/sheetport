@@ -1,6 +1,6 @@
 import type { Sheet } from "./file";
 import { t } from "./i18n";
-import type { ProductPreview } from "./preview";
+import type { EntryPreview } from "./preview";
 import type { ImportTable } from "./read-file";
 
 /** Ergebnis eines geschriebenen Produkts */
@@ -14,7 +14,7 @@ export interface Outcome {
 const RESULT = "Import Result";
 const COMMENT = "Import Comment";
 
-function resultOf({ action, plan }: ProductPreview, outcome: Outcome | undefined): string {
+function resultOf({ action, plan }: EntryPreview<unknown>, outcome: Outcome | undefined): string {
   if (outcome?.error) return t().import.failedShort;
   if (outcome) return action === "delete" ? t().import.deleted : t().import.done;
   // Geplant, aber vorher angehalten
@@ -23,8 +23,8 @@ function resultOf({ action, plan }: ProductPreview, outcome: Outcome | undefined
 
 /** Die importierte Datei, ergänzt um Ergebnis und Hinweise */
 export function resultSheet(
-  { headers, rows }: ImportTable,
-  products: ProductPreview[],
+  { headers, rows }: Pick<ImportTable, "headers" | "rows">,
+  products: EntryPreview<unknown>[],
   outcomes: ReadonlyMap<number, Outcome>,
 ): Sheet {
   const results = new Map<number, [string, string | null]>();

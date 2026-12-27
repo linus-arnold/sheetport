@@ -1,9 +1,9 @@
 import { type Cell, numericId } from "./format";
 import { t } from "./i18n";
-import type { Product, Variant } from "./load";
+import type { Connection, Metafield, Product, Variant } from "./load";
 import type { Change, ItemPreview } from "./preview";
-import type { Shop } from "./shop";
-import { METAFIELD_HEADER, isEmpty } from "./values";
+import type { MetafieldDefinition, Shop } from "./shop";
+import { METAFIELD_HEADER, isEmpty, metafieldOf } from "./values";
 
 /** Alles, was für ein Produkt geschrieben wird, fertig in der Form der Admin-API. */
 export interface ProductPlan {
@@ -80,10 +80,10 @@ const PRODUCT_FIELDS: Record<string, string> = {
 const OTHER_PRODUCT_FIELDS = ["Tags", "Status", "Gift Card", "Category: ID", "Custom Collections"];
 const VARIANT_FIELDS =
   /^(Option\d (Name|Value)|Variant (Position|SKU|Barcodes|Image|Price|Compare At Price|Taxable|Inventory Tracker|Inventory Policy|Cost|Requires Shipping|Packed (Length|Width|Height|Dimension Unit)|Weight|Weight Unit|Country of Origin|Province of Origin|HS Code|Unit Price: .+))$/;
-const MAX_TITLE = 255;
+export const MAX_TITLE = 255;
 const TOTAL_STOCK = /^Variant Inventory (Qty|Adjust)$/;
 const LOCATION_STOCK = /^Inventory Available(?: Adjust)?: (.+)$/;
-const PUBLISHED = /^Published: (.+)$/;
+export const PUBLISHED = /^Published: (.+)$/;
 
 /** Ob Sheetport Änderungen in dieser Spalte schreiben kann */
 export function isWritable(header: string, shop: Shop): boolean {
@@ -122,17 +122,17 @@ const countryNames = new Intl.DisplayNames("en", { type: "region", fallback: "no
 const isCountry = (code: string) =>
   /^[A-Z]{2}$/.test(code) && code !== "ZZ" && countryNames.of(code) !== undefined;
 
-const text = (cell: Cell) => String(cell ?? "").trim();
-const isTrue = (cell: Cell) => ["true", "1", "wahr"].includes(text(cell).toLowerCase());
+export const text = (cell: Cell) => String(cell ?? "").trim();
+export const isTrue = (cell: Cell) => ["true", "1", "wahr"].includes(text(cell).toLowerCase());
 
-function metafieldPlan(change: Change, owner: Product | Variant | undefined, shop: Shop) {
-  const [, ofVariant, name = "", headerType = ""] = METAFIELD_HEADER.exec(change.header)!;
-  const parts = name.split(/(?<!\\)\./).map((part) => part.replaceAll("\\.", "."));
-  const key = parts.pop()!;
-  const namespace = parts.join(".") || "global";
+export function metafieldPlan(
+  change: Change,
+  owner: { metafields?: Connection<Metafield> } | undefined,
+  definitions: MetafieldDefinition[],
+): MetafieldPlan {
+  const { namespace, key, type: headerType } = metafieldOf(change.header)!;
   const isSame = (entry: { namespace: string; key: string }) =>
     entry.namespace === namespace && entry.key === key;
-  const definitions = ofVariant ? shop.variantMetafields : shop.productMetafields;
   const type =
     definitions.find(isSame)?.type ??
     owner?.metafields?.nodes.find(isSame)?.type ??
@@ -271,7 +271,8 @@ function variantPlan(item: ItemPreview, shop: Shop): VariantPlan {
     const { header, after } = change;
     const empty = isEmpty(after);
     const amount = empty ? null : String(Number(after));
-    if (METAFIELD_HEADER.test(header)) metafields.push(metafieldPlan(change, variant, shop));
+    if (METAFIELD_HEADER.test(header))
+      metafields.push(metafieldPlan(change, variant, shop.variantMetafields));
     else if (header === "Variant Price") input.price = amount;
     else if (header === "Variant Compare At Price") input.compareAtPrice = amount;
     else if (header === "Variant Taxable") input.taxable = isTrue(after);
@@ -351,7 +352,7 @@ export function planProduct(
   collectionIds: string[],
 ): ProductPlan {
   const plan = emptyPlan(product?.id ?? null);
-  const seo: Record<string, string> = {};
+  const seo: Partial<Product["seo"]> = {};
   for (const change of changes) {
     const { header, after } = change;
     const field = PRODUCT_FIELDS[header];
@@ -370,7 +371,7 @@ export function planProduct(
     } else if (header.startsWith("Metafield: title_tag")) seo.title = text(after);
     else if (header.startsWith("Metafield: description_tag")) seo.description = text(after);
     else if (METAFIELD_HEADER.test(header)) {
-      plan.metafields.push(metafieldPlan(change, product, shop));
+      plan.metafields.push(metafieldPlan(change, product, shop.productMetafields));
     } else if (channel) {
       const { id } = shop.channels.find(({ name }) => name === channel)!;
       if (isTrue(after)) plan.publish.push(id);
@@ -378,7 +379,8 @@ export function planProduct(
       else if (product) plan.unpublish.push(id);
     }
   }
-  if (Object.keys(seo).length) plan.input.seo = seo;
+  // Ein weggelassener Teil gilt bei Shopify als leer, darum geht immer beides mit.
+  if (Object.keys(seo).length) plan.input.seo = { ...product?.seo, ...seo };
   if (collectionIds.length) plan.input.collectionsToJoin = collectionIds;
   if (product && "handle" in plan.input) plan.input.redirectNewHandle = true;
 

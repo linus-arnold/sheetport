@@ -1,4 +1,5 @@
-import { type ColumnGroup, columnFor } from "./columns";
+import type { Area } from "./area";
+import type { ColumnGroup, ColumnInfo } from "./columns";
 import { button, element, selectField } from "./dom";
 import {
   type Condition,
@@ -17,8 +18,9 @@ export class FilterList {
   private collections: Promise<Collection[]> | null = null;
 
   constructor(
+    private readonly area: Area,
     private readonly shop: Shop,
-    private readonly groups: ColumnGroup[],
+    private readonly groups: ColumnGroup<ColumnInfo>[],
     private readonly filters: Filter[],
     private readonly onChange: () => void,
   ) {
@@ -36,7 +38,7 @@ export class FilterList {
 
   private render(): void {
     const ofVariant = this.filters.some(({ header }) =>
-      columnFor(header, this.shop)?.parts.includes("variants"),
+      this.area.columnFor(header, this.shop)?.parts.includes("variants"),
     );
     this.node.replaceChildren(
       ...this.filters.map((filter) => this.row(filter)),

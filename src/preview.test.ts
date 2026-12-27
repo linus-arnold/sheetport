@@ -27,6 +27,7 @@ const exported = () =>
 function previewAll(rows: Record<string, Cell>[], shopData: ExportData = data) {
   const headers = [...new Set(rows.flatMap(Object.keys))];
   const table = {
+    area: "products" as const,
     headers,
     rows: rows.map((row, index) => ({
       number: index + 2,

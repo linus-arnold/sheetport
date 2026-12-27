@@ -19,15 +19,15 @@ type Payload = Record<string, unknown> & {
   mediaUserErrors?: UserError[];
 };
 
-const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+export const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-const chunks = <T>(items: T[], size: number): T[][] =>
+export const chunks = <T>(items: T[], size: number): T[][] =>
   Array.from({ length: Math.ceil(items.length / size) }, (_, index) =>
     items.slice(index * size, (index + 1) * size),
   );
 
 /** Führt einen Schreibbefehl aus. Shopify meldet Ablehnungen in der Antwort, nicht als HTTP-Fehler. */
-async function run<T extends object>(
+export async function run<T extends object>(
   query: string,
   variables: Record<string, unknown>,
 ): Promise<T & Payload> {
@@ -186,7 +186,7 @@ async function writeVariants(
   }
 }
 
-async function writeMetafields(owners: [string, MetafieldPlan[]][]): Promise<void> {
+export async function writeMetafields(owners: [string, MetafieldPlan[]][]): Promise<void> {
   const all = owners.flatMap(([ownerId, metafields]) =>
     metafields.map((metafield) => ({ ownerId, ...metafield })),
   );
@@ -263,7 +263,10 @@ async function writeStock(inventoryItemId: string, stock: StockPlan[]): Promise<
   }
 }
 
-async function writePublications(id: string, { publish, unpublish }: ProductPlan): Promise<void> {
+export async function writePublications(
+  id: string,
+  { publish, unpublish }: Pick<ProductPlan, "publish" | "unpublish">,
+): Promise<void> {
   const channels = (ids: string[]) => ids.map((publicationId) => ({ publicationId }));
   if (publish.length) {
     await run(
@@ -361,36 +364,76 @@ export async function writePlan(original: ProductPlan): Promise<string[]> {
   return mediaIds;
 }
 
+/** Schreibbefehle, die das Ersetzen für die jeweilige Art von Eintrag braucht */
+interface Replacing {
+  /** Legt den neuen Eintrag vollständig an, unter einem vorläufigen Handle. */
+  create: (handle: string) => Promise<void>;
+  createdId: () => string | null;
+  remove: (id: string) => Promise<unknown>;
+  exists: (id: string) => Promise<boolean>;
+  find: (handle: string) => Promise<string | undefined>;
+}
+
 /**
- * Legt erst das neue Produkt vollständig an und löscht dann das alte. Geht beim
- * Anlegen etwas schief, bleibt so das alte unverändert stehen.
+ * Legt erst den neuen Eintrag vollständig an und löscht dann den alten. Geht beim
+ * Anlegen etwas schief, bleibt so der alte unverändert stehen.
  */
+export async function replaceEntry(
+  old: { id: string; handle: string },
+  { create, createdId, remove, exists, find }: Replacing,
+): Promise<void> {
+  // Den Handle belegt bis zum Löschen noch der alte Eintrag.
+  const handle = `${old.handle}-${crypto.randomUUID().slice(0, 8)}`;
+  /** Räumt den halb angelegten Eintrag wieder weg und meldet den Fehler, der dazu führte. */
+  const discard = async (error: unknown): Promise<never> => {
+    try {
+      // Ohne Antwort ist offen, ob Shopify die Kopie angelegt hat. Ihr Handle ist einmalig.
+      const id = createdId() ?? (await find(handle));
+      if (id) await remove(id);
+    } catch {
+      const reason = error instanceof Error ? error.message : String(error);
+      throw new Error(`${reason}. ${t().import.copyLeft(handle)}`);
+    }
+    throw error;
+  };
+  try {
+    await create(handle);
+  } catch (error) {
+    await discard(error);
+  }
+  try {
+    await remove(old.id);
+  } catch (error) {
+    // Bei abgerissener Verbindung kann der alte Eintrag trotzdem gelöscht sein. Der neue
+    // darf nur weg, wenn es den alten sicher noch gibt; schlägt die Frage fehl, bleiben beide.
+    if (await exists(old.id)) await discard(error);
+  }
+}
+
 async function replaceProduct(
   plan: ProductPlan,
-  { id: oldId, handle }: { id: string; handle: string },
+  old: { id: string; handle: string },
 ): Promise<string[]> {
-  // Den Handle belegt bis zum Löschen noch das alte Produkt.
-  plan.input = { ...plan.input, handle: `${handle}-${crypto.randomUUID().slice(0, 8)}` };
   let mediaIds: string[] = [];
-  try {
-    mediaIds = await writeContent(plan);
-    // Die Bilder kommen oft vom alten Produkt, sie müssen vor dem Löschen kopiert sein.
-    if (mediaIds.length) await waitForMedia(mediaIds);
-  } catch (error) {
-    await discardCopy(plan, error);
-  }
-  try {
-    await deleteProduct(oldId);
-  } catch (error) {
-    // Bei abgerissener Verbindung kann das alte Produkt trotzdem gelöscht sein. Das neue
-    // darf nur weg, wenn es das alte sicher noch gibt; schlägt die Frage fehl, bleiben beide.
-    const { product } = await adminQuery<{ product: { id: string } | null }>(
-      "query ProductExists($id: ID!) { product(id: $id) { id } }",
-      { id: oldId },
-    );
-    if (product) await discardCopy(plan, error);
-  }
-  await writeProduct({ ...plan, input: { handle }, newImages: [] }, []);
+  await replaceEntry(old, {
+    create: async (handle) => {
+      plan.input = { ...plan.input, handle };
+      mediaIds = await writeContent(plan);
+      // Die Bilder kommen oft vom alten Produkt, sie müssen vor dem Löschen kopiert sein.
+      if (mediaIds.length) await waitForMedia(mediaIds);
+    },
+    createdId: () => plan.productId,
+    remove: deleteProduct,
+    exists: async (id) => {
+      const { product } = await adminQuery<{ product: { id: string } | null }>(
+        "query ProductExists($id: ID!) { product(id: $id) { id } }",
+        { id },
+      );
+      return product !== null;
+    },
+    find: findByHandle,
+  });
+  await writeProduct({ ...plan, input: { handle: old.handle }, newImages: [] }, []);
   await writePublications(plan.productId!, plan);
   return mediaIds;
 }
@@ -403,19 +446,6 @@ async function findByHandle(handle: string): Promise<string | undefined> {
     { identifier: { handle } },
   );
   return product?.id;
-}
-
-/** Räumt ein halb angelegtes Produkt wieder weg und meldet den Fehler, der dazu führte. */
-async function discardCopy({ productId, input }: ProductPlan, error: unknown): Promise<never> {
-  try {
-    // Ohne Antwort ist offen, ob Shopify die Kopie angelegt hat. Ihr Handle ist einmalig.
-    const id = productId ?? (await findByHandle(String(input.handle)));
-    if (id) await deleteProduct(id);
-  } catch {
-    const reason = error instanceof Error ? error.message : String(error);
-    throw new Error(`${reason}. ${t().import.copyLeft(String(input.handle))}`);
-  }
-  throw error;
 }
 
 /** Schreibt alles außer den Vertriebskanälen und trägt die ID eines neuen Produkts ein. */
