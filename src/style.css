@@ -16,6 +16,8 @@
 }
 
 #app {
+  /* Den Platz am Seitenende bringt die Leiste schon mit. */
+  margin-bottom: calc(-24px - var(--shopify-safe-area-inset-bottom, 0px));
   color: var(--text);
   font:
     450 13px/20px Inter,
@@ -327,17 +329,16 @@
 
 /* Leiste mit der Hauptaktion, bleibt in ihrem Bereich am unteren Rand */
 
+/* App Bridge nennt hier, wie viel Platz Sidekick unten braucht, und hängt ihn auch ans Seitenende. */
 .action-dock {
+  --sidekick: var(--shopify-safe-area-inset-bottom, 0px);
   position: sticky;
   bottom: 0;
   z-index: 1;
-  padding-bottom: 16px;
-}
-
-/* Sidekick ist 52 px hoch und schwebt 12 px über dem Rand. */
-.embedded .action-dock {
-  padding-bottom: 80px;
-  background: linear-gradient(transparent, var(--page) 24px);
+  /* Etwas breiter als die Karten, sonst schauen deren Ränder seitlich heraus. */
+  margin-inline: -8px;
+  padding: 0 8px calc(16px + var(--sidekick));
+  background: var(--page);
 }
 
 .toast {

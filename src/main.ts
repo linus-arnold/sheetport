@@ -155,6 +155,4 @@ async function init(): Promise<void> {
   }
 }
 
-// Nur im Admin schwebt Sidekick über der Seite.
-document.documentElement.classList.toggle("embedded", window.self !== window.top);
 void init();
