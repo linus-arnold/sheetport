@@ -66,7 +66,7 @@ test("bricht ab, wenn Shopify nicht alle Varianten liefert", async () => {
   }));
   await expect(
     loadExportData({ ...request, parts: new Set(["variants"]) }, () => {}),
-  ).rejects.toThrow(/Mörtel.* 2 .* 1 /);
+  ).rejects.toThrow(/Mörtel.* 2 .* 1\b/);
 });
 
 test("ersetzt Datei-IDs in Metafeldern durch Dateinamen", async () => {
