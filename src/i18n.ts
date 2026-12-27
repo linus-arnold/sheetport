@@ -46,6 +46,12 @@ const en = {
     noWriteAccess: "Sheetport may only read this shop so far",
     importing: (done: number, total: number) => `Importing product ${done} of ${total} …`,
     checking: "Checking the result in Shopify …",
+    confirm: (count: number) =>
+      count === 1
+        ? "Really change 1 product?"
+        : `Really change ${count.toLocaleString("en")} products?`,
+    confirmText: "The values from the file are written to your shop. This cannot be undone.",
+    cancel: "Cancel",
     stop: "Stop",
     done: "Imported",
     failedShort: "Failed",
@@ -233,6 +239,13 @@ const de: Messages = {
     noWriteAccess: "Sheetport darf diesen Shop bisher nur lesen",
     importing: (done, total) => `Produkt ${done} von ${total} wird importiert …`,
     checking: "Ergebnis wird in Shopify geprüft …",
+    confirm: (count) =>
+      count === 1
+        ? "Wirklich 1 Produkt ändern?"
+        : `Wirklich ${count.toLocaleString("de")} Produkte ändern?`,
+    confirmText:
+      "Die Werte aus der Datei werden in deinen Shop geschrieben. Das lässt sich nicht rückgängig machen.",
+    cancel: "Abbrechen",
     stop: "Anhalten",
     done: "Importiert",
     failedShort: "Fehlgeschlagen",

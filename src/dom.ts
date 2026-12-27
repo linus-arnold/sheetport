@@ -104,3 +104,33 @@ export function toast(text: string): void {
   document.body.append(node);
   setTimeout(() => node.remove(), 4000);
 }
+
+/** Fragt nach, bevor etwas geschrieben wird. Vorausgewählt ist das Abbrechen. */
+export function confirmDialog(
+  title: string,
+  text: string,
+  labels: { cancel: string; confirm: string },
+): Promise<boolean> {
+  const cancel = element("button", { type: "button", class: "secondary-button" }, labels.cancel);
+  const confirm = primaryButton(labels.confirm);
+  const dialog = document.createElement("dialog");
+  dialog.className = "dialog";
+  dialog.setAttribute("aria-label", title);
+  dialog.append(
+    element("h2", {}, title),
+    element("p", {}, text),
+    element("div", { class: "dialog-buttons" }, cancel, confirm),
+  );
+  document.body.append(dialog);
+  return new Promise((resolve) => {
+    cancel.addEventListener("click", () => dialog.close());
+    confirm.addEventListener("click", () => dialog.close("confirmed"));
+    // Auch die Escape-Taste schließt und zählt als Abbrechen.
+    dialog.addEventListener("close", () => {
+      dialog.remove();
+      resolve(dialog.returnValue === "confirmed");
+    });
+    dialog.showModal();
+    cancel.focus();
+  });
+}

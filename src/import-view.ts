@@ -1,4 +1,13 @@
-import { actionBar, banner, button, element, message, primaryButton, progressView } from "./dom";
+import {
+  actionBar,
+  banner,
+  button,
+  confirmDialog,
+  element,
+  message,
+  primaryButton,
+  progressView,
+} from "./dom";
 import type { Cell } from "./format";
 import { t } from "./i18n";
 import type { ExportData } from "./load";
@@ -334,7 +343,14 @@ export class ImportView {
         : [element("span", { class: "action-note" }, t().import.noWriteAccess)]),
       start,
     );
-    start.addEventListener("click", () => void this.import(pending, bar));
+    start.addEventListener("click", async () => {
+      const confirmed = await confirmDialog(
+        t().import.confirm(pending.length),
+        t().import.confirmText,
+        { cancel: t().import.cancel, confirm: t().import.start },
+      );
+      if (confirmed) await this.import(pending, bar);
+    });
     return bar;
   }
 
