@@ -125,12 +125,24 @@ export async function loadCollections(): Promise<Collection[]> {
     handle: string;
     title: string;
     ruleSet: { appliedDisjunctively: boolean } | null;
-  }>("collections", "", "{ id handle title ruleSet { appliedDisjunctively } }");
-  return collections.map(({ id, handle, title, ruleSet }) => ({
+    sources: { shareable?: boolean; inclusion?: { conditions: unknown[] } }[];
+  }>(
+    "collections",
+    "",
+    `{ id handle title ruleSet { appliedDisjunctively } sources {
+      ... on CollectionConditionsSource { shareable inclusion { conditions { __typename } } }
+    } }`,
+  );
+  return collections.map(({ id, handle, title, ruleSet, sources }) => ({
     id,
     handle,
     title,
-    isSmart: ruleSet !== null,
+    // `ruleSet` fehlt bei allem, was sich nicht mit den früheren Regeln ausdrücken lässt.
+    isSmart:
+      ruleSet !== null ||
+      sources.some(
+        ({ shareable, inclusion }) => !inclusion || shareable || inclusion.conditions.length > 0,
+      ),
   }));
 }
 
@@ -138,7 +150,11 @@ export async function loadCollections(): Promise<Collection[]> {
 const CHANNEL_NAMES: Record<string, string> = {
   online_store: "Online Store",
   pos: "Point of Sale",
+  buy_button: "Buy Button",
+  "buy-button": "Buy Button",
 };
+/** Falls die Kennung des Kanals anders lautet als erwartet */
+const TRANSLATED_NAMES: Record<string, string> = { "Schaltfläche „Kaufen“": "Buy Button" };
 
 async function loadChannels(): Promise<Channel[]> {
   const publications = await loadList<Named & { channels: { nodes: { handle: string }[] } }>(
@@ -148,7 +164,7 @@ async function loadChannels(): Promise<Channel[]> {
   );
   return publications.map(({ id, name, channels }) => ({
     id,
-    name: CHANNEL_NAMES[channels.nodes[0]?.handle ?? ""] ?? name,
+    name: CHANNEL_NAMES[channels.nodes[0]?.handle ?? ""] ?? TRANSLATED_NAMES[name] ?? name,
     localName: name,
   }));
 }

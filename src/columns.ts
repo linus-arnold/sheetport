@@ -11,7 +11,7 @@ import type {
   Variant,
 } from "./load";
 import type { MetafieldDefinition, Shop } from "./shop";
-import { metafieldOf } from "./values";
+import { STOCKED, metafieldOf } from "./values";
 
 /** Eine Tabellenzeile: n-tes Bild und n-te Variante eines Produkts teilen sich die Zeile. */
 export interface Row {
@@ -22,6 +22,8 @@ export interface Row {
   isTopRow: boolean;
   number: number;
   data: ExportData;
+  /** Der Import vergleicht mit der gespeicherten Zahl, auch wenn der Bestand nicht zählt. */
+  forImport?: true;
 }
 
 /** Was Auswahl und Filter von einer Spalte wissen müssen, egal aus welchem Bereich */
@@ -110,9 +112,9 @@ const fulfillmentService = (variant: Variant) =>
   variant.inventoryItem.inventoryLevels?.nodes.find((level) => level.location.fulfillmentService)
     ?.location.fulfillmentService?.handle ?? "manual";
 
-const collectionHandles = (product: Product, smart?: boolean) =>
+const collectionHandles = (product: Product, { data }: Row, smart?: boolean) =>
   (product.collections?.nodes ?? [])
-    .filter(({ ruleSet }) => smart === undefined || (ruleSet !== null) === smart)
+    .filter(({ handle }) => smart === undefined || data.smartCollections.has(handle) === smart)
     .map(({ handle }) => handle)
     .join(", ") || null;
 
@@ -128,38 +130,30 @@ const unitMeasure = ({ unitPriceMeasurement }: Variant) =>
 
 function channelColumns(shop: Shop): Column[] {
   const date = dateFormatter(shop.timeZone);
-  return [
-    ...shop.channels.map(({ name }, index) =>
-      productColumn(`Published: ${name}`, (product) => product[`p${index}`] ?? null, "channels"),
+  return shop.channels.flatMap(({ id, name }, index) => [
+    productColumn(`Published: ${name}`, (product) => product[`p${index}`] ?? null, "channels"),
+    productColumn(
+      `Published At: ${name}`,
+      (product) => date(publishDate(product.resourcePublicationsV2?.nodes, id)),
+      "channelDates",
     ),
-    ...shop.channels.map(({ id, name }) =>
-      productColumn(
-        `Published At: ${name}`,
-        (product) => date(publishDate(product.resourcePublicationsV2?.nodes, id)),
-        "channelDates",
-      ),
-    ),
-  ];
+  ]);
 }
 
 function variantChannelColumns(shop: Shop): Column[] {
   const date = dateFormatter(shop.timeZone);
-  return [
-    ...shop.channels.map(({ name }, index) =>
-      variantColumn(
-        `Variant Published: ${name}`,
-        (variant) => variant[`p${index}`] ?? null,
-        "variantChannels",
-      ),
+  return shop.channels.flatMap(({ id, name }, index) => [
+    variantColumn(
+      `Variant Published: ${name}`,
+      (variant) => variant[`p${index}`] ?? null,
+      "variantChannels",
     ),
-    ...shop.channels.map(({ id, name }) =>
-      variantColumn(
-        `Variant Published At: ${name}`,
-        (variant) => date(publishDate(variant.resourcePublicationsV2?.nodes, id)),
-        "variantChannelDates",
-      ),
+    variantColumn(
+      `Variant Published At: ${name}`,
+      (variant) => date(publishDate(variant.resourcePublicationsV2?.nodes, id)),
+      "variantChannelDates",
     ),
-  ];
+  ]);
 }
 
 export const publishDate = (entries: PublicationEntry[] | undefined, channelId: string) =>
@@ -182,13 +176,23 @@ const quantity = (levels: InventoryLevel[], locationId: string, name: string) =>
     .find((level) => level.location.id === locationId)
     ?.quantities.find((entry) => entry.name === name)?.quantity ?? null;
 
+/**
+ * Ohne Bestandsverfolgung sagen die gespeicherten Zahlen nichts aus. In der Datei steht dann nur,
+ * an welchen Standorten es die Variante gibt.
+ */
+function stockCell(variant: Variant, row: Row, locationId: string, name: string): Cell {
+  const count = quantity(variant.inventoryItem.inventoryLevels?.nodes ?? [], locationId, name);
+  if (variant.inventoryItem.tracked) return count;
+  if (name !== "available") return null;
+  return row.forImport || count === null ? count : STOCKED;
+}
+
 const inventoryColumns = (shop: Shop): Column[] =>
   shop.locations.flatMap((location) =>
     QUANTITIES.flatMap(({ header, name, adjustable }) => [
       variantColumn(
         `Inventory ${header}: ${location.name}`,
-        (variant) =>
-          quantity(variant.inventoryItem.inventoryLevels?.nodes ?? [], location.id, name),
+        (variant, row) => stockCell(variant, row, location.id, name),
         "levels",
       ),
       // Korrekturspalten füllt man erst für den Import aus.
@@ -258,6 +262,8 @@ function metafieldColumn(
     label: label ? `${label} (${field.namespace}.${field.key})` : header,
     parts: metafieldParts(ofVariant),
     value: (row) => {
+      // Angaben zum Produkt stehen wie die Beschreibung nur in seiner ersten Zeile.
+      if (!ofVariant && !row.isTopRow) return null;
       const metafield = metafieldsOf(row, ofVariant).find((entry) => metafieldId(entry) === id);
       return metafield ? metafieldValue(metafield, row.data.references) : null;
     },
@@ -335,25 +341,18 @@ export function columnGroups(shop: Shop): ColumnGroup[] {
           "URL",
           (product) => product.onlineStoreUrl ?? `${shop.url}/products/${product.handle}`,
         ),
-        productColumn("Total Inventory Qty", (product) => product.totalInventory),
+        // Shopifys eigene Summe lässt Varianten ohne Bestandsverfolgung weg.
+        productColumn(
+          "Total Inventory Qty",
+          (product, { data }) =>
+            (data.variantsByProduct.get(product.id) ?? []).reduce(
+              (sum, { inventoryQuantity }) => sum + (inventoryQuantity ?? 0),
+              0,
+            ),
+          "totals",
+        ),
         productColumn("Row #", (_, row) => row.number),
         productColumn("Top Row", (_, row) => row.isTopRow || null),
-      ],
-    },
-    {
-      key: "seo",
-      columns: [
-        {
-          ...productColumn("Metafield: title_tag [string]", (product) => product.seo.title),
-          label: columnName("SEO Title"),
-        },
-        {
-          ...productColumn(
-            "Metafield: description_tag [string]",
-            (product) => product.seo.description,
-          ),
-          label: columnName("SEO Description"),
-        },
       ],
     },
     {
@@ -371,15 +370,19 @@ export function columnGroups(shop: Shop): ColumnGroup[] {
     {
       key: "collections",
       columns: [
-        productColumn("Collections", (product) => collectionHandles(product), "collections"),
+        productColumn(
+          "Collections",
+          (product, row) => collectionHandles(product, row),
+          "collections",
+        ),
         productColumn(
           "Custom Collections",
-          (product) => collectionHandles(product, false),
+          (product, row) => collectionHandles(product, row, false),
           "collections",
         ),
         productColumn(
           "Smart Collections",
-          (product) => collectionHandles(product, true),
+          (product, row) => collectionHandles(product, row, true),
           "collections",
         ),
       ],
@@ -439,7 +442,9 @@ export function columnGroups(shop: Shop): ColumnGroup[] {
             ? (["levels"] as const)
             : []),
         ),
-        variantColumn("Variant Inventory Qty", (variant) => variant.inventoryQuantity),
+        variantColumn("Variant Inventory Qty", (variant, row) =>
+          variant.inventoryItem.tracked || row.forImport ? variant.inventoryQuantity : null,
+        ),
         variantColumn("Variant Inventory Adjust", () => null),
       ],
     },
@@ -502,8 +507,6 @@ export function columnGroups(shop: Shop): ColumnGroup[] {
         ),
       ],
     },
-    { key: "levels", columns: inventoryColumns(shop) },
-    { key: "catalogs", columns: catalogColumns(shop) },
     {
       key: "unitPrice",
       columns: [
@@ -522,6 +525,25 @@ export function columnGroups(shop: Shop): ColumnGroup[] {
         variantColumn("Variant Unit Price: Base Measure Unit", (variant) =>
           unit(unitMeasure(variant)?.referenceUnit),
         ),
+      ],
+    },
+    { key: "levels", columns: inventoryColumns(shop) },
+    { key: "catalogs", columns: catalogColumns(shop) },
+    {
+      key: "seo",
+      columns: [
+        {
+          ...productColumn("Metafield: title_tag [string]", (product, row) =>
+            row.isTopRow ? product.seo.title : null,
+          ),
+          label: columnName("SEO Title"),
+        },
+        {
+          ...productColumn("Metafield: description_tag [string]", (product, row) =>
+            row.isTopRow ? product.seo.description : null,
+          ),
+          label: columnName("SEO Description"),
+        },
       ],
     },
     { key: "metafields", columns: metafieldColumns(shop.productMetafields, false) },

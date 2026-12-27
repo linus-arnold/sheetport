@@ -1,8 +1,8 @@
 import { expect, test } from "vitest";
-import { columnGroups } from "./columns";
+import { columnFor, columnGroups } from "./columns";
 import { toCsv, toExcel } from "./file";
 import { setLanguage } from "./i18n";
-import { buildTable } from "./table";
+import { buildTable, partsFor } from "./table";
 import { data, shop } from "./test-data";
 
 const table = buildTable(
@@ -39,7 +39,8 @@ test("Werte haben das Format von Matrixify", () => {
   expect(column("Variant Barcodes")[0]).toBe("ean:40\\:1; abc");
   expect(column("Variant SKU")[0]).toBe("001");
   expect(column("Variant Price")[0]).toBe(8.5);
-  expect(column("Variant Inventory Qty")[0]).toBe(0);
+  expect(column("Variant Inventory Qty")).toEqual([1, 2, null]);
+  expect(column("Total Inventory Qty")).toEqual([3, 3, 3]);
   expect(column("Variant Fulfillment Service")[0]).toBe("manual");
   expect(column("Variant Weight Unit")[0]).toBe("kg");
   expect(column("Variant Packed Length")[0]).toBeNull();
@@ -54,6 +55,55 @@ test("Metafelder: Verweise als Name, undefinierte als eigene Spalte, SEO nicht d
   expect(table.headers.filter((header) => header.includes("title_tag"))).toHaveLength(1);
   expect(table.headers.some((header) => header.includes("*"))).toBe(false);
   expect(new Set(table.headers).size).toBe(table.headers.length);
+});
+
+test("Produktangaben mit viel Text stehen nur in der ersten Zeile", () => {
+  expect(column("Metafield: title_tag [string]")).toEqual(["SEO", null, null]);
+  expect(column("Metafield: custom.blatt [file_reference]")).toEqual(["blatt.pdf", null, null]);
+});
+
+test("Ohne Bestandsverfolgung steht nur da, dass es die Variante am Standort gibt", () => {
+  const untracked = structuredClone(data);
+  const [first, second] = [...untracked.variantsByProduct.values()][0]!;
+  first!.inventoryItem.tracked = false;
+  first!.inventoryItem.inventoryLevels!.nodes[0]!.quantities.push({ name: "on_hand", quantity: 9 });
+  second!.inventoryItem.tracked = false;
+  second!.inventoryItem.inventoryLevels!.nodes = [];
+  const headers = [
+    "Inventory Available: Lager",
+    "Inventory On Hand: Lager",
+    "Variant Inventory Qty",
+    "Total Inventory Qty",
+  ];
+  const { rows } = buildTable(
+    headers.map((header) => columnFor(header, shop)!),
+    untracked,
+    shop,
+  );
+  expect(rows).toEqual([
+    ["Stocked", null, null, 3],
+    [null, null, null, 3],
+  ]);
+});
+
+test("Was nur für Summen oder Filter geladen wurde, bekommt keine eigenen Zeilen", () => {
+  const columns = ["ID", "Total Inventory Qty"].map((header) => columnFor(header, shop)!);
+  expect(buildTable(columns, data, shop).rows).toEqual([["9576103051593", 3]]);
+  expect(partsFor(columns, [], shop).has("variants")).toBe(true);
+});
+
+test("Spalten stehen in derselben Reihenfolge wie bei Matrixify", () => {
+  const order = [
+    "Published: Online Store",
+    "Published At: Online Store",
+    "Category: ID",
+    "Variant Unit Price",
+    "Inventory Available: Lager",
+    "Included / Schweiz",
+    "Metafield: title_tag [string]",
+    "Metafield: custom.blatt [file_reference]",
+  ];
+  expect(table.headers.filter((header) => order.includes(header))).toEqual(order);
 });
 
 test("CSV maskiert Anführungszeichen und beginnt mit BOM", async () => {

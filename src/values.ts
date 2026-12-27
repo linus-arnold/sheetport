@@ -102,6 +102,9 @@ export const isNumeric = (header: string): boolean => kindOf(header) === "number
 export const isEmpty = (cell: Cell | undefined): cell is null | undefined | "" =>
   cell === null || cell === undefined || cell === "";
 
+/** Steht beim Bestand statt einer Zahl: Die Variante gibt es am Standort, gezählt wird nicht. */
+export const STOCKED = "Stocked";
+
 export type Comparison = "same" | "different" | "invalid";
 
 /** Vergleicht eine Zelle aus der Datei mit dem Wert, den der Export dafür ausgeben würde. */

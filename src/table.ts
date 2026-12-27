@@ -8,10 +8,18 @@ export interface Table extends Sheet {
   productCount: number;
 }
 
-/** `before` ist die Zahl der Zeilen, die in der Tabelle schon darüber stehen. */
-function productRows(product: Product, data: ExportData, before = 0): Row[] {
-  const media = product.media?.nodes ?? [];
-  const variants = data.variantsByProduct.get(product.id) ?? [];
+/**
+ * `before` ist die Zahl der Zeilen, die in der Tabelle schon darüber stehen. Geladen ist oft mehr,
+ * als die Spalten zeigen, etwa für Filter; eigene Zeilen bekommt nur, was in `parts` steht.
+ */
+function productRows(
+  product: Product,
+  data: ExportData,
+  before = 0,
+  parts: ReadonlySet<Part> = new Set(["media", "variants"]),
+): Row[] {
+  const media = (parts.has("media") && product.media?.nodes) || [];
+  const variants = (parts.has("variants") && data.variantsByProduct.get(product.id)) || [];
   const count = Math.max(1, media.length, variants.length);
   return Array.from({ length: count }, (_, index) => ({
     product,
@@ -38,8 +46,11 @@ export function filterData(data: ExportData, filters: Filter[], shop: Shop): Exp
 
 export function buildTable(columns: Column[], data: ExportData, shop: Shop): Table {
   const finalColumns = expandOtherMetafields(columns, data, shop);
+  const parts = new Set(columns.flatMap((column) => column.parts));
   const rows: Row[] = [];
-  for (const product of data.products) rows.push(...productRows(product, data, rows.length));
+  for (const product of data.products) {
+    rows.push(...productRows(product, data, rows.length, parts));
+  }
   return {
     headers: finalColumns.map((column) => column.header),
     rows: rows.map((row) => finalColumns.map((column) => column.value(row))),
@@ -65,12 +76,12 @@ export function loadFor(
 }
 
 /** Was für einen Export geladen werden muss; Filter brauchen oft mehr als die Spalten. */
-export const partsFor = (columns: Column[], filters: Filter[], shop: Shop): Set<Part> =>
-  new Set(
-    [...columns, ...filters.map(({ header }) => columnFor(header, shop)!)].flatMap(
-      (column) => column.parts,
-    ),
-  );
+export function partsFor(columns: Column[], filters: Filter[], shop: Shop): Set<Part> {
+  const all = [...columns, ...filters.map(({ header }) => columnFor(header, shop)!)];
+  const parts = new Set(all.flatMap((column) => column.parts));
+  if (parts.has("totals")) parts.add("variants");
+  return parts;
+}
 
 export async function exportTable(
   columns: Column[],

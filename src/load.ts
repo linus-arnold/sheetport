@@ -1,5 +1,6 @@
 import { AdminError, adminQuery } from "./admin";
 import { t } from "./i18n";
+import { loadCollections } from "./shop";
 
 /** Zusatzdaten, die nur geladen werden, wenn eine gewählte Spalte sie braucht. */
 export type Part =
@@ -10,6 +11,8 @@ export type Part =
   | "catalogs"
   | "metafields"
   | "variants"
+  /** Summen über alle Varianten; braucht sie, gibt ihnen aber keine eigenen Zeilen */
+  | "totals"
   | "barcodes"
   | "variantImage"
   | "variantChannels"
@@ -65,11 +68,10 @@ export interface Product {
   templateSuffix: string | null;
   isGiftCard: boolean;
   onlineStoreUrl: string | null;
-  totalInventory: number;
   seo: { title: string | null; description: string | null };
   category: { id: string; name: string; fullName: string } | null;
   variantsCount: { count: number } | null;
-  collections?: Connection<{ handle: string; ruleSet: { appliedDisjunctively: boolean } | null }>;
+  collections?: Connection<{ handle: string }>;
   media?: Connection<Media>;
   resourcePublicationsV2?: Connection<PublicationEntry>;
   metafields?: Connection<Metafield>;
@@ -133,6 +135,8 @@ export interface ExportData {
   prices: Map<string, Map<string, CatalogPrice>>;
   /** Shopify-ID aus Metafeldern → lesbarer Bezeichner (Handle oder Dateiname) */
   references: Map<string, string>;
+  /** Handles der Kollektionen, die sich über Bedingungen füllen */
+  smartCollections: ReadonlySet<string>;
 }
 
 export interface LoadRequest {
@@ -175,7 +179,7 @@ const PRODUCT_LISTS: Partial<Record<Part, Nested>> = {
     owner: "Product",
     field: "collections",
     args: "",
-    selection: "handle ruleSet { appliedDisjunctively }",
+    selection: "handle",
     first: 25,
   },
   media: {
@@ -367,7 +371,7 @@ async function loadProducts(
   const { parts, channelIds, catalogPublicationIds } = request;
   const lists = choose(PRODUCT_LISTS, request);
   const selection = `id handle title descriptionHtml vendor productType tags createdAt updatedAt
-    status templateSuffix isGiftCard onlineStoreUrl totalInventory
+    status templateSuffix isGiftCard onlineStoreUrl
     seo { title description } category { id name fullName } variantsCount { count }
     ${lists.map((nested) => listQuery(nested, nested.first)).join("\n")}
     ${parts.has("channels") ? publicationFlags("p", channelIds) : ""}
@@ -523,9 +527,10 @@ export async function loadExportData(
 ): Promise<ExportData> {
   let loaded = 0;
   const count = (added: number) => onProgress(t().loading, (loaded += added));
-  const [products, variants] = await Promise.all([
+  const [products, variants, collections] = await Promise.all([
     loadProducts(request, count),
     request.parts.has("variants") ? loadVariants(request, count) : null,
+    request.parts.has("collections") ? loadCollections() : [],
   ]);
   const variantsByProduct = variants
     ? groupVariants(products, variants)
@@ -540,5 +545,13 @@ export async function loadExportData(
   const metafields = [...products, ...(variants ?? [])].flatMap(
     (owner) => owner.metafields?.nodes ?? [],
   );
-  return { products, variantsByProduct, prices, references: await loadReferences(metafields) };
+  return {
+    products,
+    variantsByProduct,
+    prices,
+    references: await loadReferences(metafields),
+    smartCollections: new Set(
+      collections.filter(({ isSmart }) => isSmart).map(({ handle }) => handle),
+    ),
+  };
 }

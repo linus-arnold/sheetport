@@ -6,7 +6,7 @@ import type { ExportData, Media, Part, Product, Variant } from "./load";
 import { type ImageRef, type ProductPlan, isWritable, emptyPlan, planProduct } from "./plan";
 import type { ImportRow, ImportTable } from "./read-file";
 import type { Collection, Shop } from "./shop";
-import { METAFIELD_HEADER, compareCells, isEmpty, isNumeric } from "./values";
+import { METAFIELD_HEADER, STOCKED, compareCells, isEmpty, isNumeric } from "./values";
 
 export type Action = "error" | "delete" | "replace" | "create" | "update" | "unchanged" | "skip";
 
@@ -91,6 +91,8 @@ export const KEEP_WHEN_EMPTY =
 
 const OPTION = /^Option(\d) (Name|Value)$/;
 const ADJUST = / Adjust(?=: |$)/;
+
+const isStocked = (cell: Cell) => String(cell).trim().toLowerCase() === STOCKED.toLowerCase();
 
 const IDENTIFYING = ["ID", "Handle", "Title", "Variant ID", "Variant SKU"];
 
@@ -477,6 +479,7 @@ class ProductComparison {
       isTopRow: true,
       number: 0,
       data: this.lookup.data,
+      forImport: true,
     };
     return column.value(row);
   }
@@ -491,6 +494,10 @@ class ProductComparison {
       if (header === "Vendor") after = this.shop.name;
       if (header === "Variant Taxable" || header === "Variant Requires Shipping") after = false;
       if (header === "Variant Weight") after = 0;
+    }
+    if (header.startsWith("Inventory Available: ") && isStocked(after)) {
+      if (!isEmpty(before)) return null;
+      after = 0;
     }
     if (METAFIELD_HEADER.test(header) && typeof after === "string") after = this.readable(after);
     if (this.decimalComma && typeof after === "string" && isNumeric(header)) {
@@ -980,8 +987,10 @@ class ProductComparison {
 
   /** Ohne Bestandsverfolgung speichert Shopify die Zahl, zählt aber nicht mit. */
   private checkTracking(changes: Change[], tracked: boolean, name: string): void {
-    const setsStock = changes.some(({ header }) =>
-      /^(Inventory Available|Variant Inventory (Qty|Adjust)$)/.test(header),
+    const setsStock = changes.some(
+      ({ header, before, after }) =>
+        /^(Inventory Available|Variant Inventory (Qty|Adjust)$)/.test(header) &&
+        Number(before ?? 0) !== Number(after),
     );
     if (setsStock && !tracked) this.warnings.push(t().import.notTracked(name));
   }

@@ -247,6 +247,24 @@ test("Artikelnummer ohne führende Null, falsche Zahl und Bestandskorrektur", ()
   ).toMatchObject([{ before: 7, after: 5 }]);
 });
 
+test("„Stocked“ lässt den Bestand stehen und nimmt fehlende Varianten am Standort auf", () => {
+  const shopData = structuredClone(data);
+  const [first, second] = [...shopData.variantsByProduct.values()][0]!;
+  first!.inventoryItem.tracked = false;
+  second!.inventoryItem.tracked = false;
+  second!.inventoryItem.inventoryLevels!.nodes = [];
+  const run = (id: string, value: Cell) =>
+    previewAll([{ ID, "Variant ID": id, "Inventory Available: Lager": value }], shopData)
+      .products[0]!;
+  expect(run("1", "Stocked")).toMatchObject({ action: "unchanged", errors: [], warnings: [] });
+  expect(run("1", 5).items[0]!.changes).toMatchObject([{ before: 7, after: 5 }]);
+  expect(run("1", 5).warnings).toHaveLength(1);
+  const added = run("2", "stocked");
+  expect(added.items[0]!.changes).toMatchObject([{ before: null, after: 0 }]);
+  expect(added.warnings).toEqual([]);
+  expect(run("1", "viel").errors).toHaveLength(1);
+});
+
 test("Barcodes: ergänzen, entfernen, ersetzen", () => {
   const codes = (command: string, value: string | null) =>
     preview({

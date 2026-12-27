@@ -44,7 +44,7 @@ export const variant = (position: number): Variant => ({
   compareAtPrice: null,
   taxable: true,
   inventoryPolicy: "DENY",
-  inventoryQuantity: 0,
+  inventoryQuantity: position,
   selectedOptions: [{ name: "Größe", value: `${position} kg` }],
   unitPrice: null,
   unitPriceMeasurement: null,
@@ -82,16 +82,12 @@ export const product: Product = {
   templateSuffix: null,
   isGiftCard: false,
   onlineStoreUrl: null,
-  totalInventory: 7,
   seo: { title: "SEO", description: null },
   category: { id: "gid://shopify/TaxonomyCategory/aa-1", name: "Kleidung", fullName: "A > B" },
   variantsCount: { count: 2 },
   c0: true,
   p0: true,
-  collections: list(
-    { handle: "manuell", ruleSet: null },
-    { handle: "automatisch", ruleSet: { appliedDisjunctively: false } },
-  ),
+  collections: list({ handle: "manuell" }, { handle: "automatisch" }),
   media: list(
     ...[1, 2, 3].map((n) => ({
       id: `gid://shopify/MediaImage/${n}`,
@@ -122,4 +118,5 @@ export const data: ExportData = {
   variantsByProduct: new Map([[product.id, [variant(1), variant(2)]]]),
   prices: new Map([["pl", new Map([[variant(2).id, { price: "9.90", compareAtPrice: null }]])]]),
   references: new Map([["gid://shopify/GenericFile/5", "blatt.pdf"]]),
+  smartCollections: new Set(["automatisch"]),
 };

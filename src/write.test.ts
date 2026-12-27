@@ -90,7 +90,6 @@ class FakeShop {
     for (const id of collectionsToJoin) {
       target.collections.nodes.push({
         handle: collections.find((entry) => entry.id === id)!.handle,
-        ruleSet: null,
       });
     }
     for (const { originalSource, alt = null, mediaContentType } of media) {
